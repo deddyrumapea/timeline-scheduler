@@ -1,0 +1,77 @@
+# Timeline Scheduler
+
+A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Multiplatform. The core view uses Compose foundation APIs only: layout, Canvas drawing and pointer input. It does not use a charting or Gantt library. The same UI runs on Android and iOS from `shared/commonMain`.
+
+## Running
+
+- Android: `./gradlew :androidApp:installDebug`, or use the IDE run configuration.
+- iOS: open `iosApp/iosApp.xcodeproj` in Xcode and run the `iosApp` scheme on a simulator.
+- Tests: `./gradlew :shared:testAndroidHostTest` (the common tests also run on iOS through `:shared:iosSimulatorArm64Test`).
+
+## Using it
+
+| Gesture | Result |
+| --- | --- |
+| Drag the grid | Scrolls through time with fling. The header and rows move together. |
+| Pinch | Zooms (24 to 240 dp per unit) around the point between your fingers. |
+| Tap a bar | Selects it: the bar turns solid and both resize grips appear. Tap empty grid to deselect. |
+| Long press a bar (300 ms) | Lifts it for a move. The start snaps and the duration stays the same. |
+| Drag a grip | Resizes the start or the end. A task can't get shorter than one snap step. |
+| Drag near a screen edge | While moving or resizing, the timeline auto-scrolls. Speed increases the closer you are to the edge. |
+| Cancel (app bar) | Puts the bar back where it started. |
+
+The toolbar switches the time scale (Hour, Day, Week). The snap chip cycles through snap steps on tap; a long press opens the settings sheet. The sheet holds every configurable parameter.
+
+## Configuration
+
+Everything configurable lives in one immutable value, `TimelineConfig`:
+
+| Parameter | Default | Range |
+| --- | --- | --- |
+| `timeScale` | Hour | Hour, Day, Week |
+| `unitWidth` (zoom) | 72 / 96 / 168 dp per scale | 24 to 240 dp |
+| `snap` | 15 min / 1 h / 1 day per scale | the scale's options, or `null` for off |
+| `rowHeight` | 56 dp | 40 to 72 dp (Compact, Regular, Roomy) |
+
+`TimeScale` holds everything that depends on the unit: minor tick count, default zoom and which snap steps make sense. Switching scale therefore resets zoom and snap together, since a 15 minute grid is meaningless on a week axis. The snap step also sets the minimum task length. With snapping off, edits still land on whole minutes.
+
+## Architecture
+
+```
+model/      Task, TimeRange, TimeScale, TimelineConfig (plain data)
+timeline/   TimeMath, TimeFormat (pure functions, unit tested)
+state/      SchedulerViewModel (committed tasks, config, selection)
+ui/timeline TimelineState (viewport), DragController, Timeline, TimeAxisHeader, TaskBar
+ui/         SchedulerScreen, SettingsSheet, components, theme
+```
+
+The main choices, and why:
+
+- **The timeline owns its horizontal offset.** I did not use `horizontalScroll`. The content spans five weeks, which is about 60,000 dp at the default hour zoom and 200,000 dp fully zoomed in. `TimelineState` holds one `scrollX`. The header Canvas, the grid and every bar read that single value, so they can't drift apart. It is only read inside layout and draw lambdas, so scrolling relayouts and redraws without recomposing. Owning the offset also keeps two features simple. Focal-point zoom keeps the time under your fingers in place by adjusting `scrollX` as the scale changes, and edge auto-scroll just calls `scrollBy`. Fling comes from `Modifier.scrollable` with a custom `ScrollableState`.
+- **Drawing and virtualization.** The axis and grid are drawn on Canvas, and only for the visible units. Bars are composed only when they fall within one viewport width of the screen. That window moves in viewport-sized chunks (`derivedStateOf`), so plain scrolling recomposes the bar list about once per screen width instead of every frame.
+- **Rules are pure.** Snapping (`round(raw / step) * step`, measured from a local Monday midnight so day and week steps line up with the calendar), moving, resizing with a minimum length, and tick density are all functions in `TimeMath` with unit tests. The UI only converts pixels to durations.
+- **A drag is local; a drop is committed.** `DragController` holds the in-flight `DragSession`: the finger delta, the auto-scroll delta and the snapped preview. Header pills, guides, readout and toast all read that preview. Only the final task reaches the view model. Cancelling just discards the session, and the bar springs back because its animation target is the stored task again.
+- **View model state is snapshot state, not a StateFlow.** On drop, the new task is written and the session is cleared in the same frame. With a `StateFlow` collected by `collectAsState`, the bar could show its old position for one frame between those two writes, and the drop spring would twitch.
+- **Bars animate in minutes, not pixels.** Each edge animates as minutes from the range start, with the design's snap spring (damping 0.8, stiffness 600). Zoom changes therefore never animate, and floats stay precise.
+
+## Beyond the brief
+
+- Full design system from the "Meridian" design: light and dark themes, bundled Inter, Space Grotesk and JetBrains Mono fonts (OFL), and mono digits so times don't jitter while dragging.
+- Pinch to zoom around the focal point. Tick density adapts at narrow zoom: minor ticks halve and labels show every second unit.
+- Edge auto-scroll while dragging (48 dp zones, up to 900 dp/s).
+- Drag feedback: lifted bar (scale and shadow), a dashed ghost at the origin, a highlighted row, dashed snap guides, accent time pills on the axis (an outlined pill marks the anchored edge during a resize), a readout bubble ("-1h 15m | 2h 30m long", "3h 15m | 45m longer") and a toast ("Snapping to 15 min", "Minimum length 15 min").
+- Haptics: a long-press tick on lift, a tick for every snap step crossed, and a confirm on drop.
+- A live "now" line and pill, a jump-to-now button, and past tasks shown in slate.
+- Bar label states: narrow bars put their label outside the bar, and when a bar's start scrolls off-screen its label pins to the visible edge.
+- Selected-state grips with 44 dp touch targets that extend past the bar edge, so even very short tasks can be resized.
+- New task button: adds a task at the center of the visible time, in a new row, and scrolls down to it.
+- Accessibility: each bar announces its title and time range, and offers custom actions (Move earlier, Move later, Extend, Shorten), so the timeline is usable without drag gestures. Controls use real roles and expose selection state. The zoom slider exposes slider semantics. At 130% font scale and above, bars drop the time range line instead of cutting off the title.
+- Sample data is anchored around the current time, so the first launch always shows past, current and upcoming tasks.
+
+## Known limits
+
+- One task per row. Rows are not reordered by dragging vertically.
+- Edits live in memory only. There is no persistence.
+- The grid assumes fixed-length hours and days. Across a DST change, labels show the real local time, but the grid does not stretch or shrink.
+- System back doesn't cancel a drag yet. The Cancel button in the app bar does.
+- Motion does not yet respect the system "remove animations" setting.
