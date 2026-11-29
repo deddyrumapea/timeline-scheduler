@@ -70,6 +70,14 @@ class TimeMathTest {
     }
 
     @Test
+    fun drawExtendsEitherWayAndKeepsOneStep() {
+        val anchor = at(11)
+        assertEquals(at(11) to at(12, 30), TimeMath.draw(anchor, 88.minutes, 15.minutes, range))
+        assertEquals(at(10) to at(11), TimeMath.draw(anchor, (-58).minutes, 15.minutes, range))
+        assertEquals(at(11) to at(11, 15), TimeMath.draw(anchor, 2.minutes, 15.minutes, range))
+    }
+
+    @Test
     fun tickDensityStepsWithZoom() {
         assertEquals(1, TimeMath.labelStride(72f))
         assertEquals(2, TimeMath.labelStride(40f))
@@ -101,6 +109,13 @@ class TimeMathTest {
         assertEquals("3 hours", TimeFormat.approxDuration(2.hours + 40.minutes))
         assertEquals("1 hour", TimeFormat.approxDuration(70.minutes))
         assertEquals("4 days", TimeFormat.approxDuration(4.days + 3.hours))
+    }
+
+    @Test
+    fun clockLabelAddsDayOnlyWhenItDiffers() {
+        val zone = kotlinx.datetime.TimeZone.UTC
+        assertEquals("11:00", TimeFormat.clock(at(11), at(9), zone))
+        assertEquals("Sat 01:00", TimeFormat.clock(at(25), at(9), zone))
     }
 
     @Test

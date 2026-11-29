@@ -70,6 +70,7 @@ import androidx.compose.ui.zIndex
 import com.deddyrumapea.scheduler.model.Task
 import com.deddyrumapea.scheduler.model.TaskHue
 import com.deddyrumapea.scheduler.model.TimelineConfig
+import com.deddyrumapea.scheduler.state.DeletedTask
 import com.deddyrumapea.scheduler.timeline.TimeFormat
 import com.deddyrumapea.scheduler.timeline.TimeMath
 import com.deddyrumapea.scheduler.ui.theme.Elevation
@@ -89,15 +90,30 @@ private val MaxAutoScrollSpeed = 900.dp // per second
 private const val LongPressMillis = 300L
 private val SnapSpring = spring<Float>(dampingRatio = 0.8f, stiffness = 600f)
 
+/** What a person can do to tasks from the timeline. Grouped so the composables stay readable. */
+class TaskActions(
+    val onSelect: (String?) -> Unit,
+    val onCommit: (Task) -> Unit,
+    val onEdit: (String) -> Unit,
+    val onDuplicate: (String) -> Unit,
+    val onDelete: (String) -> Unit,
+    val onCycleHue: (String) -> Unit,
+    /** A bar drawn on empty grid: its snapped times and the row it was drawn in. */
+    val onDrawn: (start: Instant, end: Instant, row: Int) -> Unit,
+)
+
 /**
  * The scheduler's timeline: a fixed axis header over a vertically scrolling stack of rows, both
  * driven by one horizontal offset in [state].
  *
  * Gestures, by layer:
  * - viewport: one finger pans with fling, two fingers pinch zoom around the focal point;
- * - empty grid: tap clears the selection;
- * - bar: tap selects, long press lifts it for a move;
+ * - empty grid: tap clears the selection, long press and drag draws a new task;
+ * - bar: tap selects (and shows its toolbar), long press lifts it for a move;
  * - grips (selected bar only): drag resizes that edge.
+ *
+ * While the task sheet is open ([interactive] is false) the timeline still scrolls and zooms, but
+ * bars and grid ignore touches, and [draft] is marked on the axis like a dragged bar.
  */
 @Composable
 fun Timeline(
@@ -110,8 +126,10 @@ fun Timeline(
     zone: TimeZone,
     verticalScroll: ScrollState,
     bottomPadding: Dp,
-    onSelect: (String?) -> Unit,
-    onCommit: (Task) -> Unit,
+    actions: TaskActions,
+    draft: Task?,
+    draftIsNew: Boolean,
+    exiting: DeletedTask?,
     onPinchZoom: (Dp) -> Unit,
     onJumpToNow: () -> Unit,
     modifier: Modifier = Modifier,
@@ -121,7 +139,10 @@ fun Timeline(
     val haptics = LocalHapticFeedback.current
     val session = drag.session
     val currentNow by rememberUpdatedState(now)
-    val select by rememberUpdatedState(onSelect)
+    val select by rememberUpdatedState(actions.onSelect)
+    val drawn by rememberUpdatedState(actions.onDrawn)
+    val currentDraft by rememberUpdatedState(draft)
+    val interactive = draft == null
 
     EdgeAutoScroll(state, drag)
 
@@ -147,14 +168,17 @@ fun Timeline(
 
     CompositionLocalProvider(LocalViewConfiguration provides viewConfig) {
         Column(modifier.background(colors.surface)) {
-            TimeAxisHeader(state, { currentNow }, zone, { drag.session }, nowSide, onJumpToNow)
+            TimeAxisHeader(state, { currentNow }, zone, { drag.session }, nowSide, onJumpToNow, { currentDraft })
 
             BoxWithConstraints(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .clipToBounds()
-                    .onSizeChanged { state.onViewportWidth(it.width.toFloat(), currentNow) }
+                    .onSizeChanged {
+                        state.onViewportWidth(it.width.toFloat(), currentNow)
+                        state.viewportHeight = it.height.toFloat()
+                    }
                     .pinchToZoom(enabled = session == null) { zoom, focalX ->
                         state.setGeometry(state.scale, state.unitWidth * zoom, focalX)
                         onPinchZoom(state.unitWidth)
@@ -182,7 +206,8 @@ fun Timeline(
                 val lo = (chunk - 1) * w
                 val hi = (chunk + 2) * w
                 val visible = tasks.withIndex().filter { (_, t) ->
-                    drag.isDragging(t.id) || (state.timeToX(t.end) >= lo && state.timeToX(t.start) <= hi)
+                    drag.isDragging(t.id) || t.id == draft?.id ||
+                        (state.timeToX(t.end) >= lo && state.timeToX(t.start) <= hi)
                 }
 
                 Box(
@@ -195,15 +220,45 @@ fun Timeline(
                             .fillMaxWidth()
                             .height(contentH)
                             // Tap on empty grid clears the selection. Bars consume their own taps first.
-                            .pointerInput(Unit) { detectTapGestures { select(null) } }
+                            .then(if (interactive) Modifier.pointerInput(Unit) { detectTapGestures { select(null) } } else Modifier)
+                            // Long press on empty grid, then drag, draws a new task in that row.
+                            .then(
+                                if (interactive) {
+                                    Modifier.drawToCreate(
+                                        onStart = { x, y ->
+                                            val rowPx = with(density) { rowH.toPx() }
+                                            val row = (y / rowPx).toInt().coerceAtLeast(0)
+                                            val step = config.snap ?: TimeMath.FreeStep
+                                            val anchor = TimeMath.snap(state.timeAtViewport(x), config.snap, state.range.start)
+                                                .coerceIn(state.range.start, state.range.end - step)
+                                            val seed = Task("drawing", "", anchor, anchor + step, TaskHue.Indigo)
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            drag.start(DragMode.Draw, seed, x, row)
+                                        },
+                                        onDrag = { dx -> drag.dragBy(dx) },
+                                        onEnd = {
+                                            drag.end()?.let { drawn(it.preview.start, it.preview.end, it.row) }
+                                        },
+                                        onCancel = { drag.cancel() },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
                             .drawBehind {
                                 val unitPx = state.unitPx
                                 val scrollX = state.scrollX
                                 val rowPx = rowH.toPx()
                                 val line = 1.dp.toPx()
-                                drag.session?.takeIf { it.mode == DragMode.Move }?.let { s ->
-                                    val row = tasks.indexOfFirst { it.id == s.original.id }
-                                    if (row >= 0) drawRect(colors.accentSoft.copy(alpha = 0.5f), Offset(0f, row * rowPx), Size(size.width, rowPx))
+                                val s = drag.session
+                                val highlightRow = when {
+                                    s?.mode == DragMode.Move -> tasks.indexOfFirst { it.id == s.original.id }
+                                    s?.mode == DragMode.Draw -> s.row
+                                    s == null && draftIsNew && currentDraft != null -> tasks.indexOfFirst { it.id == currentDraft?.id }
+                                    else -> -1
+                                }
+                                if (highlightRow >= 0) {
+                                    drawRect(colors.accentSoft.copy(alpha = 0.5f), Offset(0f, highlightRow * rowPx), Size(size.width, rowPx))
                                 }
                                 for (k in TimeMath.visibleUnits(scrollX, size.width, unitPx, state.unitCount)) {
                                     drawRect(colors.lineSoft, Offset(k * unitPx - scrollX, 0f), Size(line, size.height))
@@ -225,14 +280,18 @@ fun Timeline(
                                     isPast = task.end <= now,
                                     showRange = showRange,
                                     zone = zone,
-                                    onSelect = onSelect,
-                                    onCommit = onCommit,
+                                    actions = actions,
+                                    interactive = interactive,
+                                    isDraft = draftIsNew && task.id == draft?.id,
+                                    dimForDraft = draftIsNew && draft != null && task.id != draft.id,
                                     onHaptic = { haptics.performHapticFeedback(it) },
                                 )
                             }
                         }
+                        drag.session?.takeIf { it.mode == DragMode.Draw }?.let { DrawPreview(it, state, rowH, zone) }
+                        exiting?.let { key(it.task.id, it.index) { ExitingBar(it, state, rowH) } }
                         NowLine(state) { currentNow }
-                        SnapGuides(state, drag)
+                        SnapGuides(state, drag) { currentDraft?.takeIf { draftIsNew } }
                     }
                 }
             }
@@ -262,25 +321,29 @@ private fun NowLine(state: TimelineState, now: () -> Instant) {
 
 /** Dashed accent guides at the snapped edges while dragging. Fade in fast, out slower. */
 @Composable
-private fun SnapGuides(state: TimelineState, drag: DragController) {
+private fun SnapGuides(state: TimelineState, drag: DragController, draft: () -> Task?) {
     val accent = SchedulerTheme.colors.accent
     val session = drag.session
     var last by remember { mutableStateOf<DragSession?>(null) }
     if (session != null) last = session
-    val alpha by animateFloatAsState(if (session != null) 1f else 0f, tween(if (session != null) 90 else 150))
+    val active = session != null || draft() != null
+    val alpha by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 90 else 150))
     Spacer(
         Modifier
             .fillMaxSize()
             .zIndex(1.5f)
             .drawBehind {
-                val s = last ?: return@drawBehind
                 if (alpha == 0f) return@drawBehind
                 val w = 2.dp.toPx()
                 val effect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()))
-                val edges = when (s.mode) {
-                    DragMode.Move -> listOf(s.preview.start, s.preview.end)
-                    DragMode.ResizeStart -> listOf(s.preview.start)
-                    DragMode.ResizeEnd -> listOf(s.preview.end)
+                val d = draft()
+                val s = last
+                val edges = when {
+                    drag.session == null && d != null -> listOf(d.start, d.end)
+                    s == null -> emptyList()
+                    s.mode == DragMode.ResizeStart -> listOf(s.preview.start)
+                    s.mode == DragMode.ResizeEnd -> listOf(s.preview.end)
+                    else -> listOf(s.preview.start, s.preview.end)
                 }
                 edges.forEach { t ->
                     val x = state.timeToX(t) - state.scrollX
@@ -341,8 +404,10 @@ private fun TimelineItem(
     isPast: Boolean,
     showRange: Boolean,
     zone: TimeZone,
-    onSelect: (String?) -> Unit,
-    onCommit: (Task) -> Unit,
+    actions: TaskActions,
+    interactive: Boolean,
+    isDraft: Boolean,
+    dimForDraft: Boolean,
     onHaptic: (HapticFeedbackType) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -362,10 +427,13 @@ private fun TimelineItem(
     val widthPx = (endMin * pxPerMin - leftX - gap).coerceAtLeast(with(density) { 3.dp.toPx() })
     val width = with(density) { widthPx.toDp() }
     val barH = config.rowHeight - BarInset * 2
-    val topPx = with(density) { (config.rowHeight * row + BarInset).roundToPx() }
+    // Rows spring into place, so deleting, undoing and inserting close and open gaps smoothly.
+    val rowY by animateFloatAsState(with(density) { (config.rowHeight * row).toPx() }, SnapSpring)
+    val topPx = (rowY + with(density) { BarInset.toPx() }).roundToInt()
 
     var pressed by remember { mutableStateOf(false) }
     val barState = when {
+        isDraft -> BarState.Draft
         session?.mode == DragMode.Move -> BarState.Moving
         session != null -> BarState.Resizing
         selected -> BarState.Selected
@@ -374,8 +442,8 @@ private fun TimelineItem(
     }
 
     val currentTask by rememberUpdatedState(task)
-    val commit by rememberUpdatedState(onCommit)
-    val selectTask by rememberUpdatedState(onSelect)
+    val commit by rememberUpdatedState(actions.onCommit)
+    val selectTask by rememberUpdatedState(actions.onSelect)
     val range = TimeFormat.range(target.start, target.end, zone)
     val step = config.snap ?: 15.minutes
 
@@ -396,12 +464,12 @@ private fun TimelineItem(
     TaskBar(
         title = task.title,
         range = range,
-        hue = if (isPast && !dragging) TaskHue.Slate else task.hue,
+        hue = if (isPast && !dragging && !isDraft && !(selected && !interactive)) TaskHue.Slate else task.hue,
         width = width,
         state = barState,
         activeEdge = session?.mode,
         showRange = showRange,
-        dimmed = drag.session != null && !dragging,
+        dimmed = (drag.session != null && !dragging) || dimForDraft,
         visibleLeft = { (state.scrollX - leftX).roundToInt() },
         modifier = Modifier
             .zIndex(if (dragging) 2f else if (selected) 0.5f else 0f)
@@ -417,41 +485,52 @@ private fun TimelineItem(
                     CustomAccessibilityAction("Move later") { commit(TimeMath.move(task, step, config.snap, state.range)); true },
                     CustomAccessibilityAction("Extend") { commit(TimeMath.resizeEnd(task, step, config.snap, state.range).task); true },
                     CustomAccessibilityAction("Shorten") { commit(TimeMath.resizeEnd(task, -step, config.snap, state.range).task); true },
+                    CustomAccessibilityAction("Edit") { actions.onEdit(task.id); true },
+                    CustomAccessibilityAction("Duplicate") { actions.onDuplicate(task.id); true },
+                    CustomAccessibilityAction("Delete") { actions.onDelete(task.id); true },
                 )
             }
-            .pointerInput(task.id) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        tryAwaitRelease()
-                        pressed = false
-                    },
-                    onTap = { selectTask(currentTask.id) },
-                )
-            }
-            .pointerInput(task.id, "move") {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { offset ->
-                        pressed = false
-                        onHaptic(HapticFeedbackType.LongPress)
-                        selectTask(currentTask.id)
-                        val left = state.timeToX(currentTask.start) - state.scrollX
-                        drag.start(DragMode.Move, currentTask, left + offset.x)
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        drag.dragBy(amount.x)
-                    },
-                    onDragEnd = {
-                        drag.finish()?.let { commit(it) }
-                        onHaptic(HapticFeedbackType.Confirm)
-                    },
-                    onDragCancel = { drag.cancel() },
-                )
-            },
+            // No bar gestures while the sheet is open; the timeline only scrolls then.
+            .then(
+                if (!interactive) {
+                    Modifier
+                } else {
+                    Modifier
+                        .pointerInput(task.id) {
+                            detectTapGestures(
+                                onPress = {
+                                    pressed = true
+                                    tryAwaitRelease()
+                                    pressed = false
+                                },
+                                onTap = { selectTask(currentTask.id) },
+                            )
+                        }
+                        .pointerInput(task.id, "move") {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset ->
+                                    pressed = false
+                                    onHaptic(HapticFeedbackType.LongPress)
+                                    selectTask(currentTask.id)
+                                    val left = state.timeToX(currentTask.start) - state.scrollX
+                                    drag.start(DragMode.Move, currentTask, left + offset.x)
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    drag.dragBy(amount.x)
+                                },
+                                onDragEnd = {
+                                    drag.finish()?.let { commit(it) }
+                                    onHaptic(HapticFeedbackType.Confirm)
+                                },
+                                onDragCancel = { drag.cancel() },
+                            )
+                        }
+                },
+            ),
     )
 
-    val showGrips = selected && (session == null || session.mode != DragMode.Move)
+    val showGrips = selected && interactive && (session == null || session.mode != DragMode.Move)
     if (showGrips) {
         val inside = min(with(density) { (GripTarget / 2).toPx() }, widthPx * 0.3f)
         val targetPx = with(density) { GripTarget.toPx() }
@@ -499,6 +578,20 @@ private fun TimelineItem(
                 )
             }
         }
+    }
+
+    if (selected && interactive && drag.session == null) {
+        SelectionToolbar(
+            hue = task.hue,
+            centerX = { leftX + widthPx / 2 - state.scrollX },
+            viewportWidth = { state.viewportWidth },
+            barTop = topPx,
+            barHeightPx = with(density) { barH.roundToPx() },
+            onEdit = { actions.onEdit(task.id) },
+            onDuplicate = { actions.onDuplicate(task.id) },
+            onDelete = { actions.onDelete(task.id) },
+            onCycleHue = { actions.onCycleHue(task.id) },
+        )
     }
 
     if (session != null) {

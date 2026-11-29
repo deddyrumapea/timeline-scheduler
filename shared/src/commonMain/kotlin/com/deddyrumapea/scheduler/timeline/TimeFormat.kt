@@ -50,6 +50,12 @@ object TimeFormat {
         else "${dayShort(s.dayOfWeek)} ${hhmm(s)} - ${dayShort(e.dayOfWeek)} ${hhmm(e)}"
     }
 
+    /** `11:00` on the same day as [reference], `Sat 11:00` on any other day. For the sheet's time chips. */
+    fun clock(time: Instant, reference: Instant, zone: TimeZone): String {
+        val t = time.toLocalDateTime(zone)
+        return if (t.date == reference.toLocalDateTime(zone).date) hhmm(t) else "${dayShort(t.dayOfWeek)} ${hhmm(t)}"
+    }
+
     /** `Fri 27 Nov`, the app bar overline. */
     fun overline(date: LocalDate): String = "${dayShort(date.dayOfWeek)} ${date.day} ${monthShort(date.month)}"
 

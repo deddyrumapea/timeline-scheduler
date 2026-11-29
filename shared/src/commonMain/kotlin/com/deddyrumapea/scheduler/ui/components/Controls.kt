@@ -1,5 +1,22 @@
 package com.deddyrumapea.scheduler.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.deddyrumapea.scheduler.state.DeletedTask
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -333,3 +350,82 @@ fun ZoomSlider(
         )
     }
 }
+
+/**
+ * "Deleted "Lunch"" with Undo, instead of a confirm dialog. A line along the bottom counts down
+ * the 5 seconds it stays; after that the deletion is final.
+ */
+@Composable
+fun UndoBar(
+    deleted: DeletedTask?,
+    onUndo: (DeletedTask) -> Unit,
+    onTimeout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = SchedulerTheme.colors
+    val type = SchedulerTheme.type
+    var last by remember { mutableStateOf(deleted) }
+    if (deleted != null) last = deleted
+    val remaining = remember { Animatable(1f) }
+    val timeout by rememberUpdatedState(onTimeout)
+    LaunchedEffect(deleted) {
+        if (deleted == null) return@LaunchedEffect
+        remaining.snapTo(1f)
+        remaining.animateTo(0f, tween(UndoMillis, easing = LinearEasing))
+        timeout()
+    }
+    val shape = RoundedCornerShape(14.dp)
+    AnimatedVisibility(
+        visible = deleted != null,
+        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+        exit = fadeOut(tween(150)),
+        modifier = modifier,
+    ) {
+        val d = last ?: return@AnimatedVisibility
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .elevation(Elevation.Floating, shape)
+                .clip(shape)
+                .background(colors.ink)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Row(
+                Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicText(
+                    "Deleted \"${d.task.title}\"",
+                    style = type.label.copy(color = colors.surface),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    Modifier
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable(role = Role.Button, onClick = { onUndo(d) })
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText("Undo", style = type.labelStrong.copy(color = colors.accentSoft, fontWeight = FontWeight.Bold))
+                }
+            }
+            // Countdown, inset so it reads as a line inside the bar rather than a broken edge.
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(colors.surface.copy(alpha = 0.16f), CircleShape),
+            ) {
+                Box(Modifier.fillMaxWidth(remaining.value).height(2.dp).background(colors.surface.copy(alpha = 0.6f), CircleShape))
+            }
+        }
+    }
+}
+
+private const val UndoMillis = 5_000

@@ -53,6 +53,10 @@ class TimelineState(
     var viewportWidth by mutableFloatStateOf(0f)
         private set
 
+    /** Height of the rows area, for keeping a draft row visible above the task sheet. */
+    var viewportHeight by mutableFloatStateOf(0f)
+        internal set
+
     private var positioned = false
 
     val unitPx: Float get() = with(density) { unitWidth.toPx() }

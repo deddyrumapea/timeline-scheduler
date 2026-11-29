@@ -58,6 +58,17 @@ object TimeMath {
         return ResizeResult(task.copy(start = start), hitMinimum = raw > maxStart)
     }
 
+    /**
+     * Drawing a new bar from [anchor] (where the long press landed, snapped). The far edge follows
+     * the finger in snapped steps in either direction; the bar is always at least one step long.
+     */
+    fun draw(anchor: Instant, delta: Duration, step: Duration?, range: TimeRange): Pair<Instant, Instant> {
+        val edge = snap(anchor + delta, step, range.start).coerceIn(range.start, range.end)
+        val min = minDuration(step)
+        return if (edge >= anchor) anchor to maxOf(edge, anchor + min).coerceAtMost(range.end)
+        else edge to anchor
+    }
+
     /** Header labels every unit, or every second unit once units get narrower than 48 dp. */
     fun labelStride(unitWidthDp: Float): Int = if (unitWidthDp < 48f) 2 else 1
 

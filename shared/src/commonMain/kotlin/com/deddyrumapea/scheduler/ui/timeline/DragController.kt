@@ -11,7 +11,7 @@ import kotlin.math.roundToLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-enum class DragMode { Move, ResizeStart, ResizeEnd }
+enum class DragMode { Move, ResizeStart, ResizeEnd, Draw }
 
 /**
  * One in-flight move or resize. The finger delta and the auto-scroll delta are tracked apart:
@@ -23,6 +23,8 @@ class DragSession(
     val mode: DragMode,
     val original: Task,
     private val downViewportX: Float,
+    /** For [DragMode.Draw]: the row the finger is drawing in. */
+    val row: Int = -1,
 ) {
     var fingerDx by mutableFloatStateOf(0f)
         internal set
@@ -56,8 +58,8 @@ class DragController(
 
     fun isDragging(taskId: String) = session?.original?.id == taskId
 
-    fun start(mode: DragMode, task: Task, downViewportX: Float) {
-        session = DragSession(mode, task, downViewportX)
+    fun start(mode: DragMode, task: Task, downViewportX: Float, row: Int = -1) {
+        session = DragSession(mode, task, downViewportX, row)
     }
 
     fun dragBy(dx: Float) {
@@ -74,9 +76,15 @@ class DragController(
 
     /** Ends the gesture and returns the task to commit, or null if nothing changed. */
     fun finish(): Task? {
-        val s = session ?: return null
-        session = null
+        val s = end() ?: return null
         return s.preview.takeIf { it != s.original }
+    }
+
+    /** Ends the gesture and hands back the whole session (a draw always produces a result). */
+    fun end(): DragSession? {
+        val s = session
+        session = null
+        return s
     }
 
     /** Drops the preview. The bar springs back to where it was because its target is the stored task again. */
@@ -101,6 +109,10 @@ class DragController(
             DragMode.ResizeEnd -> TimeMath.resizeEnd(s.original, delta, step, range).let {
                 s.preview = it.task
                 s.hitMinimum = it.hitMinimum
+            }
+            DragMode.Draw -> {
+                val (start, end) = TimeMath.draw(s.original.start, delta, step, range)
+                s.preview = s.original.copy(start = start, end = end)
             }
         }
         if (step != null && (before.start != s.preview.start || before.end != s.preview.end)) onSnapStep()

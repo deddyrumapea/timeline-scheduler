@@ -31,7 +31,7 @@ import com.deddyrumapea.scheduler.ui.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.ui.theme.elevation
 
 /** Visual state of a bar, one per state card on the Task bar board. */
-enum class BarState { Rest, Pressed, Selected, Moving, Resizing }
+enum class BarState { Rest, Pressed, Selected, Moving, Resizing, Draft }
 
 private val BarShape = RoundedCornerShape(8.dp)
 private val CompactWidth = 64.dp
@@ -91,6 +91,7 @@ fun TaskBar(
                     },
                 )
                 .background(bg, BarShape)
+                .then(if (state == BarState.Draft) Modifier.dashedBorder(hueColors.solid, 1.5.dp, 8.dp) else Modifier)
                 .then(if (state == BarState.Pressed) Modifier.border(2.dp, hueColors.solid, BarShape) else Modifier),
         ) {
             if (!compact) {
@@ -110,7 +111,14 @@ fun TaskBar(
                             layout(full, placeable.height) { placeable.place(shift, 0) }
                         },
                 ) {
-                    BasicText(title, style = type.barTitle.copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // A draft without a title yet shows a placeholder, softer than a real title.
+                    BasicText(
+                        title.ifBlank { "Untitled" },
+                        style = type.barTitle.copy(color = if (title.isBlank()) fg.copy(alpha = 0.6f) else fg),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     if (showRange) {
                         BasicText(range, style = type.time.copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
@@ -129,7 +137,7 @@ fun TaskBar(
                     .offset(x = width + 8.dp)
                     .wrapContentWidth(Alignment.Start, unbounded = true),
             ) {
-                BasicText(title, style = type.barTitle.copy(color = colors.ink), maxLines = 1, softWrap = false)
+                BasicText(title.ifBlank { "Untitled" }, style = type.barTitle.copy(color = if (title.isBlank()) colors.ink3 else colors.ink), maxLines = 1, softWrap = false)
                 if (showRange) BasicText(range, style = type.time.copy(color = colors.ink3), maxLines = 1, softWrap = false)
             }
         }

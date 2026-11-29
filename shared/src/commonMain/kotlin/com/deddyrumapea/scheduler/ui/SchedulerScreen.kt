@@ -32,6 +32,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideOutVertically
+import com.deddyrumapea.scheduler.state.DeletedTask
+import com.deddyrumapea.scheduler.state.TaskEditor
+import com.deddyrumapea.scheduler.ui.components.UndoBar
+import com.deddyrumapea.scheduler.ui.timeline.TaskActions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -94,6 +105,65 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
     val now by rememberNow()
     val verticalScroll = rememberScrollState()
     var showSettings by remember { mutableStateOf(false) }
+    val editor = ui.editor
+    var deleted by remember { mutableStateOf<DeletedTask?>(null) }
+    var sheetHeight by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+
+    // Scrolls rows so [index] sits clear of whatever covers the bottom of the timeline.
+    suspend fun revealRow(index: Int, coveredBottom: Float) {
+        if (index < 0) return
+        withFrameNanos { } // let the content resize first
+        val rowPx = with(density) { viewModel.uiState.config.rowHeight.toPx() }
+        val margin = with(density) { 16.dp.toPx() }
+        val top = index * rowPx
+        val bottom = top + rowPx
+        val visibleH = timeline.viewportHeight - coveredBottom
+        val scroll = verticalScroll.value
+        val target = when {
+            bottom > scroll + visibleH - margin -> bottom - visibleH + margin
+            top < scroll -> top - margin
+            else -> return
+        }
+        verticalScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
+    }
+
+    /** After Add or Duplicate: show the selected row above the zoom pill and + button. */
+    fun revealSelected() {
+        scope.launch {
+            val ui = viewModel.uiState
+            revealRow(ui.tasks.indexOfFirst { it.id == ui.selectedId }, with(density) { 104.dp.toPx() })
+        }
+    }
+
+    fun delete(id: String) {
+        viewModel.delete(id)?.let {
+            deleted = it
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
+
+    val actions = remember(viewModel) {
+        TaskActions(
+            onSelect = viewModel::select,
+            onCommit = viewModel::commitTask,
+            onEdit = viewModel::startEdit,
+            onDuplicate = {
+                viewModel.duplicate(it)
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                revealSelected()
+            },
+            onDelete = ::delete,
+            onCycleHue = viewModel::cycleHue,
+            onDrawn = { start, end, row -> viewModel.startCreateDrawn(start, end, row) },
+        )
+    }
+
+    // Keep the draft's row visible above the sheet (and the keyboard, which grows the sheet).
+    LaunchedEffect(editor?.draft?.id, sheetHeight, config.rowHeight) {
+        val e = viewModel.uiState.editor ?: return@LaunchedEffect
+        revealRow(viewModel.uiState.visibleTasks.indexOfFirst { it.id == e.draft.id }, sheetHeight.toFloat())
+    }
 
     fun zoomTo(width: Dp) {
         timeline.setGeometry(timeline.scale, width)
@@ -105,9 +175,12 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
             AppBar(
                 overline = TimeFormat.overline(now.toLocalDateTime(ui.timeZone).date),
                 session = session,
+                editor = editor,
                 onSettings = { showSettings = true },
-                onCancel = { drag.cancel() },
+                onCancel = { if (session != null) drag.cancel() else viewModel.cancelEditor() },
             )
+            // The scale toolbar steps aside while a task is open, to give the timeline room.
+            AnimatedVisibility(visible = editor == null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Row(
                 Modifier
                     .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
@@ -120,29 +193,32 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
                     selected = config.timeScale,
                     label = { it.label },
                     onSelect = viewModel::setTimeScale,
-                    enabled = session == null,
+                    enabled = session == null && editor == null,
                     modifier = Modifier.weight(1f),
                 )
                 SnapChip(
                     label = TimeFormat.snapChip(config.snap),
                     onCycle = viewModel::cycleSnap,
                     onOpenSettings = { showSettings = true },
-                    enabled = session == null,
+                    enabled = session == null && editor == null,
                 )
+            }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             Timeline(
                 state = timeline,
                 drag = drag,
-                tasks = ui.tasks,
+                tasks = ui.visibleTasks,
                 config = config,
                 selectedId = ui.selectedId,
                 now = now,
                 zone = ui.timeZone,
                 verticalScroll = verticalScroll,
-                bottomPadding = 120.dp,
-                onSelect = viewModel::select,
-                onCommit = viewModel::commitTask,
+                bottomPadding = if (editor != null) maxOf(120.dp, with(density) { sheetHeight.toDp() } + 24.dp) else 120.dp,
+                actions = actions,
+                draft = editor?.draft,
+                draftIsNew = editor?.isNew == true,
+                exiting = deleted,
                 onPinchZoom = viewModel::setUnitWidth,
                 onJumpToNow = { scope.launch { timeline.animateTo(now) } },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -150,7 +226,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
         }
 
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
-            val idle = session == null
+            val idle = session == null && editor == null
             AnimatedVisibility(
                 visible = idle,
                 enter = fadeIn(tween(180)),
@@ -171,11 +247,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 24.dp),
             ) {
                 NewTaskButton(onClick = {
-                    viewModel.addTask(around = timeline.timeAtViewport(timeline.viewportWidth / 2f))
-                    scope.launch {
-                        withFrameNanos { } // let the new row lay out so maxValue includes it
-                        verticalScroll.animateScrollTo(verticalScroll.maxValue)
-                    }
+                    viewModel.startCreate(around = timeline.timeAtViewport(timeline.viewportWidth / 2f))
                 })
             }
             AnimatedVisibility(
@@ -191,6 +263,50 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
+            }
+        }
+
+        UndoBar(
+            deleted = deleted,
+            onUndo = { d ->
+                viewModel.restore(d)
+                deleted = null
+            },
+            onTimeout = { deleted = null },
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+        )
+
+        // The task sheet. Remembers the last editor so it can slide out with its content.
+        var lastEditor by remember { mutableStateOf(editor) }
+        if (editor != null) lastEditor = editor
+        AnimatedVisibility(
+            visible = editor != null,
+            enter = slideInVertically(tween(280)) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            lastEditor?.let { e ->
+                TaskSheet(
+                    editor = e,
+                    config = config,
+                    range = ui.range,
+                    zone = ui.timeZone,
+                    onTitle = { title -> viewModel.updateDraft { copy(title = title) } },
+                    onTimes = { start, end -> viewModel.updateDraft { copy(start = start, end = end) } },
+                    onHue = { hue -> viewModel.updateDraft { copy(hue = hue) } },
+                    onSubmit = {
+                        if (viewModel.submitEditor()) {
+                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                            revealSelected()
+                        }
+                    },
+                    onCancel = viewModel::cancelEditor,
+                    onDelete = {
+                        viewModel.cancelEditor()
+                        delete(e.draft.id)
+                    },
+                    modifier = Modifier.onSizeChanged { sheetHeight = it.height },
+                )
             }
         }
 
@@ -218,6 +334,7 @@ private fun dragToastText(session: DragSession, snap: kotlin.time.Duration?): St
 private fun AppBar(
     overline: String,
     session: DragSession?,
+    editor: TaskEditor?,
     onSettings: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -229,25 +346,33 @@ private fun AppBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            val (eyebrow, eyebrowColor) = when (session?.mode) {
-                null -> overline to colors.ink3
-                DragMode.Move -> "Moving task" to colors.accentInk
-                DragMode.ResizeStart -> "Resizing start" to colors.accentInk
-                DragMode.ResizeEnd -> "Resizing end" to colors.accentInk
+            val (eyebrow, eyebrowColor) = when {
+                session?.mode == DragMode.Move -> "Moving task" to colors.accentInk
+                session?.mode == DragMode.ResizeStart -> "Resizing start" to colors.accentInk
+                session?.mode == DragMode.ResizeEnd -> "Resizing end" to colors.accentInk
+                session?.mode == DragMode.Draw -> "New task" to colors.accentInk
+                editor != null -> (if (editor.isNew) "New task" else "Editing task") to colors.accentInk
+                else -> overline to colors.ink3
+            }
+            val title = when {
+                session?.mode == DragMode.Draw -> "Untitled"
+                session != null -> session.original.title
+                editor != null -> editor.draft.title.ifBlank { "Untitled" }
+                else -> "Schedule"
             }
             BasicText(eyebrow.uppercase(), style = type.overline.copy(color = eyebrowColor))
             BasicText(
-                session?.original?.title ?: "Schedule",
+                title,
                 style = type.display.copy(color = colors.ink),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp).semantics { heading() },
             )
         }
-        if (session == null) {
-            IconButton(Icons.Sliders, "Timeline settings", onSettings)
-        } else {
-            TextAction("Cancel", onCancel)
+        when {
+            // A new task cancels from its sheet; editing and dragging cancel here.
+            session != null || (editor != null && !editor.isNew) -> TextAction("Cancel", onCancel)
+            editor == null -> IconButton(Icons.Sliders, "Timeline settings", onSettings)
         }
     }
 }

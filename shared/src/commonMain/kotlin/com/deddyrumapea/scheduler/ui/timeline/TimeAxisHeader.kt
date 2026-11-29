@@ -21,6 +21,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.deddyrumapea.scheduler.model.Task
 import com.deddyrumapea.scheduler.timeline.TimeFormat
 import com.deddyrumapea.scheduler.timeline.TimeMath
 import com.deddyrumapea.scheduler.ui.theme.SchedulerColors
@@ -42,6 +43,7 @@ fun TimeAxisHeader(
     drag: () -> DragSession?,
     nowSide: NowSide,
     onJumpToNow: () -> Unit,
+    draft: () -> Task?,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
@@ -66,9 +68,15 @@ fun TimeAxisHeader(
         drawRect(colors.surface)
 
         val session = drag()
-        if (session != null && session.mode == DragMode.Move) {
-            val x1 = state.timeToX(session.preview.start) - scrollX
-            val x2 = state.timeToX(session.preview.end) - scrollX
+        // While moving, drawing or editing a draft, both edges are marked on the axis.
+        val marked = when {
+            session != null && (session.mode == DragMode.Move || session.mode == DragMode.Draw) -> session.preview
+            session == null -> draft()
+            else -> null
+        }
+        if (marked != null) {
+            val x1 = state.timeToX(marked.start) - scrollX
+            val x2 = state.timeToX(marked.end) - scrollX
             drawRect(colors.accentSoft, Offset(x1, 0f), Size(x2 - x1, h))
         }
 
@@ -94,16 +102,17 @@ fun TimeAxisHeader(
         }
         drawRect(colors.line, Offset(0f, h - line), Size(size.width, line))
 
-        if (session != null) {
-            val p = session.preview
-            val startKind = if (session.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
-            val endKind = if (session.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
+        val edges = session?.preview ?: draft()
+        if (edges != null) {
+            val p = edges
+            val startKind = if (session?.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
+            val endKind = if (session?.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
             drawPill(measurer, state.timeToX(p.start) - scrollX, TimeFormat.pillLabel(scale, p.start, zone), type.timeStrong, colors, startKind)
             drawPill(measurer, state.timeToX(p.end) - scrollX, TimeFormat.pillLabel(scale, p.end, zone), type.timeStrong, colors, endKind)
         }
     }
     // The now pill is a composable, not drawn here: when docked it is a real button with a shadow.
-    if (drag() == null) NowPill(state, now, zone, nowSide, onJumpToNow)
+    if (drag() == null && draft() == null) NowPill(state, now, zone, nowSide, onJumpToNow)
     }
 }
 
