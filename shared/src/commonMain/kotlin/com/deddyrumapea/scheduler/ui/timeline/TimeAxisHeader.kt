@@ -1,6 +1,7 @@
 package com.deddyrumapea.scheduler.ui.timeline
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.deddyrumapea.scheduler.timeline.TimeFormat
 import com.deddyrumapea.scheduler.timeline.TimeMath
@@ -38,6 +40,8 @@ fun TimeAxisHeader(
     now: () -> Instant,
     zone: TimeZone,
     drag: () -> DragSession?,
+    nowSide: NowSide,
+    onJumpToNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
@@ -47,10 +51,10 @@ fun TimeAxisHeader(
     // Formatting a label allocates; the set of labels per scale is small, so cache by unit index.
     val labels = remember(scale, zone) { HashMap<Long, String>() }
 
+    Box(modifier.fillMaxWidth().height(AxisHeight)) {
     Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(AxisHeight)
+        Modifier
+            .matchParentSize()
             .semantics { contentDescription = "Time axis, ${scale.label.lowercase()} scale" },
     ) {
         val unitPx = state.unitPx
@@ -81,15 +85,16 @@ fun TimeAxisHeader(
                 val label = labels.getOrPut(k) {
                     TimeFormat.axisLabel(scale, state.range.start + scale.unit * k.toDouble(), zone)
                 }
-                drawText(measurer, label, Offset(x + 6.dp.toPx(), 8.dp.toPx()), type.time.copy(color = colors.ink2))
+                // Labels near the right edge would otherwise wrap into the remaining width; let them clip.
+                drawText(
+                    measurer, label, Offset(x + 6.dp.toPx(), 8.dp.toPx()), type.time.copy(color = colors.ink2),
+                    overflow = TextOverflow.Visible, softWrap = false, maxLines = 1,
+                )
             }
         }
         drawRect(colors.line, Offset(0f, h - line), Size(size.width, line))
 
-        if (session == null) {
-            val t = now()
-            drawPill(measurer, state.timeToX(t) - scrollX, TimeFormat.pillLabel(scale, t, zone), type.timeStrong, colors, PillKind.Now)
-        } else {
+        if (session != null) {
             val p = session.preview
             val startKind = if (session.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
             val endKind = if (session.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
@@ -97,9 +102,12 @@ fun TimeAxisHeader(
             drawPill(measurer, state.timeToX(p.end) - scrollX, TimeFormat.pillLabel(scale, p.end, zone), type.timeStrong, colors, endKind)
         }
     }
+    // The now pill is a composable, not drawn here: when docked it is a real button with a shadow.
+    if (drag() == null) NowPill(state, now, zone, nowSide, onJumpToNow)
+    }
 }
 
-private enum class PillKind { Now, Active, Anchored }
+private enum class PillKind { Active, Anchored }
 
 /** A 20 dp time pill centered on [centerX] in the lower tier of the header. */
 private fun DrawScope.drawPill(
@@ -111,7 +119,6 @@ private fun DrawScope.drawPill(
     kind: PillKind,
 ) {
     val (bg: Color, fg: Color) = when (kind) {
-        PillKind.Now -> colors.now to colors.onNow
         PillKind.Active -> colors.accent to colors.onAccent
         PillKind.Anchored -> colors.sunken to colors.accentInk
     }

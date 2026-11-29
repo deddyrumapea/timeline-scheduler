@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 
 /** Stroke icons from the design, as 24 unit path data. Tinted at draw time. */
 object Icons {
-    val Clock = icon(1.8f, "M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16", "M12 8v4l2.5 2.5")
     val Sliders = icon(
         1.8f,
         "M4 7h10M18 7h2M4 17h2M10 17h10",
@@ -26,6 +25,8 @@ object Icons {
     val Minus = icon(2f, "M6 12h12")
     val Plus = icon(2f, "M6 12h12M12 6v12")
     val Add = icon(2.2f, "M5 12h14M12 5v14")
+    val ChevronLeft = icon(2.4f, "M15 6l-6 6 6 6")
+    val ChevronRight = icon(2.4f, "M9 6l6 6-6 6")
     val Magnet = icon(1.8f, "M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4z", "M6 8h4M14 8h4")
 
     private fun icon(stroke: Float, vararg paths: String): ImageVector =

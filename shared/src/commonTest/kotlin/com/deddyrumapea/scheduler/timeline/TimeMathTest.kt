@@ -95,6 +95,15 @@ class TimeMathTest {
     }
 
     @Test
+    fun approxDurationForNowButton() {
+        assertEquals("1 minute", TimeFormat.approxDuration(10.seconds))
+        assertEquals("25 minutes", TimeFormat.approxDuration((-25).minutes))
+        assertEquals("3 hours", TimeFormat.approxDuration(2.hours + 40.minutes))
+        assertEquals("1 hour", TimeFormat.approxDuration(70.minutes))
+        assertEquals("4 days", TimeFormat.approxDuration(4.days + 3.hours))
+    }
+
+    @Test
     fun snapLabels() {
         assertEquals("15m", TimeFormat.snapChip(15.minutes))
         assertEquals("1w", TimeFormat.snapChip(7.days))

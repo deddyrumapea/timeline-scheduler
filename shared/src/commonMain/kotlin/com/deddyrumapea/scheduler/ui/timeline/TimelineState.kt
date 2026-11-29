@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.Dp
 import com.deddyrumapea.scheduler.model.TimeRange
 import com.deddyrumapea.scheduler.model.TimeScale
 import com.deddyrumapea.scheduler.model.TimelineConfig
+import kotlin.math.abs
 import kotlin.math.roundToLong
+import kotlin.math.sign
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
@@ -106,14 +108,29 @@ class TimelineState(
         }
     }
 
+    /**
+     * Brings [time] to [anchor] of the viewport with a critically damped spring. From more than
+     * three screens away it first jumps to one screen short, so weeks never blur past and the
+     * motion has the same length from anywhere.
+     */
     suspend fun animateTo(time: Instant, anchor: Float = NowAnchor) {
         val target = (timeToX(time) - viewportWidth * anchor).coerceIn(0f, maxScroll)
-        scrollableState.animateScrollBy(target - scrollX, spring(stiffness = Spring.StiffnessLow))
+        val distance = target - scrollX
+        if (abs(distance) > viewportWidth * FarScreens) {
+            scrollX = (target - sign(distance) * viewportWidth).coerceIn(0f, maxScroll)
+        }
+        scrollableState.animateScrollBy(
+            target - scrollX,
+            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+        )
     }
 
     companion object {
         /** Where "now" sits in the viewport after launch or jump to now, as a fraction of its width. */
         const val NowAnchor = 0.4f
+
+        /** Beyond this many viewport widths, a jump to now skips ahead before animating. */
+        const val FarScreens = 3f
     }
 }
 

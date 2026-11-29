@@ -113,6 +113,7 @@ fun Timeline(
     onSelect: (String?) -> Unit,
     onCommit: (Task) -> Unit,
     onPinchZoom: (Dp) -> Unit,
+    onJumpToNow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
@@ -124,6 +125,19 @@ fun Timeline(
 
     EdgeAutoScroll(state, drag)
 
+    // Which side now is on. Derived, so plain scrolling only recomposes when now crosses an edge.
+    val nowSide by remember(state) {
+        derivedStateOf {
+            val x = state.timeToX(currentNow) - state.scrollX
+            when {
+                state.viewportWidth <= 0f -> NowSide.OnScreen
+                x < 0f -> NowSide.Behind
+                x > state.viewportWidth -> NowSide.Ahead
+                else -> NowSide.OnScreen
+            }
+        }
+    }
+
     val baseConfig = LocalViewConfiguration.current
     val viewConfig = remember(baseConfig) {
         object : ViewConfiguration by baseConfig {
@@ -133,7 +147,7 @@ fun Timeline(
 
     CompositionLocalProvider(LocalViewConfiguration provides viewConfig) {
         Column(modifier.background(colors.surface)) {
-            TimeAxisHeader(state, { currentNow }, zone, { drag.session })
+            TimeAxisHeader(state, { currentNow }, zone, { drag.session }, nowSide, onJumpToNow)
 
             BoxWithConstraints(
                 Modifier
@@ -236,7 +250,12 @@ private fun NowLine(state: TimelineState, now: () -> Instant) {
             .drawBehind {
                 val x = state.timeToX(now()) - state.scrollX
                 val w = 2.dp.toPx()
-                drawRect(color, Offset(x - w / 2, 0f), Size(w, size.height))
+                when {
+                    // Edge hint: while now is off screen its line rests on that edge, faded.
+                    x < 0f -> drawRect(color.copy(alpha = 0.35f), Offset(0f, 0f), Size(w, size.height))
+                    x > size.width -> drawRect(color.copy(alpha = 0.35f), Offset(size.width - w, 0f), Size(w, size.height))
+                    else -> drawRect(color, Offset(x - w / 2, 0f), Size(w, size.height))
+                }
             },
     )
 }

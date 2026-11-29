@@ -74,6 +74,16 @@ object TimeFormat {
         else -> "+${duration(d)}"
     }
 
+    /** Spoken distance for the now button: `25 minutes`, `3 hours`, `4 days`. Sign is dropped. */
+    fun approxDuration(d: Duration): String {
+        val minutes = d.inWholeMinutes.absoluteValue
+        return when {
+            minutes < 60 -> plural(minutes.coerceAtLeast(1), "minute")
+            minutes < 36 * 60 -> plural((minutes + 30) / 60, "hour")
+            else -> plural((minutes + 12 * 60) / (24 * 60), "day")
+        }
+    }
+
     /** Compact snap label for chips: `15m`, `1h`, `1d`, `1w`, `Off`. */
     fun snapChip(step: Duration?): String = when {
         step == null -> "Off"

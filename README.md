@@ -19,6 +19,7 @@ A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Mu
 | Drag a grip | Resizes the start or the end. A task can't get shorter than one snap step. |
 | Drag near a screen edge | While moving or resizing, the timeline auto-scrolls. Speed increases the closer you are to the edge. |
 | Cancel (app bar) | Puts the bar back where it started. |
+| Tap the docked now pill | When the current time is off screen, the orange now pill docks to that edge with a chevron. Tapping it springs the timeline back to now. |
 
 The toolbar switches the time scale (Hour, Day, Week). The snap chip cycles through snap steps on tap; a long press opens the settings sheet. The sheet holds every configurable parameter.
 
@@ -61,7 +62,8 @@ The main choices, and why:
 - Edge auto-scroll while dragging (48 dp zones, up to 900 dp/s).
 - Drag feedback: lifted bar (scale and shadow), a dashed ghost at the origin, a highlighted row, dashed snap guides, accent time pills on the axis (an outlined pill marks the anchored edge during a resize), a readout bubble ("-1h 15m | 2h 30m long", "3h 15m | 45m longer") and a toast ("Snapping to 15 min", "Minimum length 15 min").
 - Haptics: a long-press tick on lift, a tick for every snap step crossed, and a confirm on drop.
-- A live "now" line and pill, a jump-to-now button, and past tasks shown in slate.
+- A live "now" line and pill, and past tasks shown in slate.
+- Docked now pill instead of a separate "jump to now" button. When now scrolls off screen, the pill on the axis clamps to that edge, grows to 28 dp with a chevron and a shadow, and becomes the way back; a faint now line rests on the grid edge on that side. Tapping it returns with a critically damped spring, and from more than three screens away it first skips to one screen short so weeks never blur past. Screen readers hear "Jump to now, 17:48, about 3 hours ahead". The pill's position is computed in layout, and the composition only reacts when now crosses an edge.
 - Bar label states: narrow bars put their label outside the bar, and when a bar's start scrolls off-screen its label pins to the visible edge.
 - Selected-state grips with 44 dp touch targets that extend past the bar edge, so even very short tasks can be resized.
 - New task button: adds a task at the center of the visible time, in a new row, and scrolls down to it.

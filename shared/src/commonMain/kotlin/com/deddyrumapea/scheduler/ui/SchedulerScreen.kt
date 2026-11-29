@@ -105,7 +105,6 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
             AppBar(
                 overline = TimeFormat.overline(now.toLocalDateTime(ui.timeZone).date),
                 session = session,
-                onJumpToNow = { scope.launch { timeline.animateTo(now) } },
                 onSettings = { showSettings = true },
                 onCancel = { drag.cancel() },
             )
@@ -145,6 +144,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
                 onSelect = viewModel::select,
                 onCommit = viewModel::commitTask,
                 onPinchZoom = viewModel::setUnitWidth,
+                onJumpToNow = { scope.launch { timeline.animateTo(now) } },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
@@ -218,7 +218,6 @@ private fun dragToastText(session: DragSession, snap: kotlin.time.Duration?): St
 private fun AppBar(
     overline: String,
     session: DragSession?,
-    onJumpToNow: () -> Unit,
     onSettings: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -246,7 +245,6 @@ private fun AppBar(
             )
         }
         if (session == null) {
-            IconButton(Icons.Clock, "Jump to now", onJumpToNow)
             IconButton(Icons.Sliders, "Timeline settings", onSettings)
         } else {
             TextAction("Cancel", onCancel)
