@@ -46,16 +46,18 @@ internal fun ShrinkingDeletedBar(
     val hue = SchedulerTheme.colors.hue(hue = task.hue)
     val gap = with(density) { BarGap.toPx() }
     val left = state.timeToContentX(time = task.start) + gap
-    val width = with(density) {
-        (state.timeToContentX(time = task.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
-    }
+    val drawnSpan = state.composedWindow.clip(
+        leftPx = left,
+        widthPx = (state.timeToContentX(time = task.end) - left - gap).coerceAtLeast(MinBarWidthPx),
+    )
+    val width = with(density) { drawnSpan.widthPx.toDp() }
     val topInFormerRow = with(density) { (rowHeight * deleted.index + BarInset).roundToPx() }
     Box(
         modifier = Modifier
             .zIndex(zIndex = 1.5f)
             .offset {
                 IntOffset(
-                    x = (left - state.scrollX).roundToInt(),
+                    x = (drawnSpan.leftPx - state.scrollX).roundToInt(),
                     y = topInFormerRow,
                 )
             }

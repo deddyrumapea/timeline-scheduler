@@ -38,9 +38,12 @@ internal fun TaskBeingDrawnPreview(
     val preview = session.preview
     val gap = with(density) { BarGap.toPx() }
     val left = state.timeToContentX(time = preview.start) + gap
-    val width = with(density) {
-        (state.timeToContentX(time = preview.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
-    }
+    val fullWidthPx = (state.timeToContentX(time = preview.end) - left - gap).coerceAtLeast(MinBarWidthPx)
+    val drawnSpan = state.composedWindow.clip(
+        leftPx = left,
+        widthPx = fullWidthPx,
+    )
+    val width = with(density) { drawnSpan.widthPx.toDp() }
     val barHeight = rowHeight - BarInset * 2
     val top = with(density) { (rowHeight * session.drawRow + BarInset).roundToPx() }
     Box(
@@ -48,7 +51,7 @@ internal fun TaskBeingDrawnPreview(
             .zIndex(zIndex = 2f)
             .offset {
                 IntOffset(
-                    x = (left - state.scrollX).roundToInt(),
+                    x = (drawnSpan.leftPx - state.scrollX).roundToInt(),
                     y = top,
                 )
             }
@@ -90,7 +93,7 @@ internal fun TaskBeingDrawnPreview(
     }
     InkBubbleOverBar(
         text = TimeFormat.duration(d = preview.duration),
-        centerX = { left + with(density) { width.toPx() } / 2 - state.scrollX },
+        centerX = { left + fullWidthPx / 2 - state.scrollX },
         viewportWidth = { state.viewportWidth },
         barTop = top,
         barHeightPx = with(density) { barHeight.roundToPx() },

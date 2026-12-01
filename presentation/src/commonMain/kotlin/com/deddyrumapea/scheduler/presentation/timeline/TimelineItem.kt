@@ -105,7 +105,11 @@ internal fun TimelineItem(
     val gap = with(density) { BarGap.toPx() }
     val leftX = startMinutesFromRangeStart * pxPerMin + gap
     val widthPx = (endMinutesFromRangeStart * pxPerMin - leftX - gap).coerceAtLeast(with(density) { MinBarWidth.toPx() })
-    val width = with(density) { widthPx.toDp() }
+    val drawnSpan = state.composedWindow.clip(
+        leftPx = leftX,
+        widthPx = widthPx,
+    )
+    val drawnWidth = with(density) { drawnSpan.widthPx.toDp() }
     val barHeight = config.rowHeight - BarInset * 2
     val springyRowTopPx by animateFloatAsState(
         targetValue = with(density) { (config.rowHeight * row).toPx() },
@@ -149,14 +153,18 @@ internal fun TimelineItem(
 
     if (session?.mode == DragMode.Move) {
         val ghostLeft = state.timeToContentX(time = session.original.start) + gap
-        val ghostWidth = with(density) { (state.timeToContentX(time = session.original.end) - ghostLeft - gap).toDp() }
+        val ghostSpan = state.composedWindow.clip(
+            leftPx = ghostLeft,
+            widthPx = state.timeToContentX(time = session.original.end) - ghostLeft - gap,
+        )
+        val ghostWidth = with(density) { ghostSpan.widthPx.toDp() }
         LiftedBarOriginGhost(
             hue = task.hue,
             modifier = Modifier
                 .zIndex(zIndex = GhostBarZIndex)
                 .offset {
                     IntOffset(
-                        x = (ghostLeft - state.scrollX).roundToInt(),
+                        x = (ghostSpan.leftPx - state.scrollX).roundToInt(),
                         y = topPx,
                     )
                 }
@@ -175,17 +183,17 @@ internal fun TimelineItem(
         title = task.title,
         range = range,
         hue = if (isPast && !dragging && !isDraft && !(selected && !acceptsTouches)) TaskHue.Slate else task.hue,
-        width = width,
+        width = drawnWidth,
         state = barState,
         activeEdge = session?.mode,
         showRange = showRange,
         dimmed = (anyDrag && !dragging) || dimForDraft,
-        barScrolledOffStartPx = { (state.scrollX - leftX).roundToInt() },
+        barScrolledOffStartPx = { (state.scrollX - drawnSpan.leftPx).roundToInt() },
         modifier = Modifier
             .zIndex(zIndex = if (dragging) LiftedBarZIndex else if (selected) SelectedBarZIndex else 0f)
             .offset {
                 IntOffset(
-                    x = (leftX - state.scrollX).roundToInt(),
+                    x = (drawnSpan.leftPx - state.scrollX).roundToInt(),
                     y = topPx,
                 )
             }
@@ -194,7 +202,7 @@ internal fun TimelineItem(
                 unbounded = true,
             )
             .size(
-                width = width,
+                width = drawnWidth,
                 height = barHeight,
             )
             .semantics {

@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import com.deddyrumapea.scheduler.presentation.common.MaxUnitWidth
 import com.deddyrumapea.scheduler.presentation.common.MinUnitWidth
 import com.deddyrumapea.scheduler.presentation.common.unitWidth
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.roundToLong
 import kotlin.math.sign
 import kotlin.time.Duration.Companion.milliseconds
@@ -57,6 +59,22 @@ class TimelineState(
     val contentWidth: Float get() = (range.length.inWholeMilliseconds * pxPerMs).toFloat()
 
     val unitCount: Long get() = range.length.inWholeMilliseconds / scale.unit.inWholeMilliseconds
+
+    val composedWindow: ComposedWindow by derivedStateOf {
+        val viewport = viewportWidth
+        if (viewport <= 0f) {
+            ComposedWindow(
+                startPx = 0f,
+                endPx = contentWidth,
+            )
+        } else {
+            val viewportChunkIndex = floor(scrollX / viewport)
+            ComposedWindow(
+                startPx = (viewportChunkIndex - ComposedViewportsBefore) * viewport,
+                endPx = (viewportChunkIndex + ComposedViewportsAfter) * viewport,
+            )
+        }
+    }
 
     private val maxScroll: Float get() = (contentWidth - viewportWidth).coerceAtLeast(0f)
 
@@ -157,3 +175,6 @@ fun rememberTimelineState(
         )
     }
 }
+
+private const val ComposedViewportsBefore = 1
+private const val ComposedViewportsAfter = 2

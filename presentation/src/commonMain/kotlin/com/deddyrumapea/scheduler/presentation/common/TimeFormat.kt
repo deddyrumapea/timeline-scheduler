@@ -60,12 +60,15 @@ object TimeFormat {
     ): String {
         val localStart = start.toLocalDateTime(timeZone = zone)
         val localEnd = end.toLocalDateTime(timeZone = zone)
-        return if (localStart.date == localEnd.date) {
-            "${hhmm(t = localStart)} - ${hhmm(t = localEnd)}"
-        } else {
-            "${dayAndTime(local = localStart)} - ${dayAndTime(local = localEnd)}"
+        val spansAWeekOrMore = localEnd.date.toEpochDays() - localStart.date.toEpochDays() >= DaysPerWeek
+        return when {
+            localStart.date == localEnd.date -> "${hhmm(t = localStart)} - ${hhmm(t = localEnd)}"
+            spansAWeekOrMore -> "${dateAndTime(local = localStart)} - ${dateAndTime(local = localEnd)}"
+            else -> "${dayAndTime(local = localStart)} - ${dayAndTime(local = localEnd)}"
         }
     }
+
+    private fun dateAndTime(local: LocalDateTime): String = "${appBarOverline(date = local.date)} ${hhmm(t = local)}"
 
     fun sheetChipTime(
         time: Instant,

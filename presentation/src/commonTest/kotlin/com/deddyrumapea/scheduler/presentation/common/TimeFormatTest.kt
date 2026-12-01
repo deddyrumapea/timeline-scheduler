@@ -251,6 +251,26 @@ class TimeFormatTest {
     }
 
     @Test
+    fun aRangeOfAWeekOrMoreShowsDatesSoTheSameWeekdayIsNotAmbiguous() {
+        assertEquals(
+            expected = "Fri 09:00 - Thu 09:00",
+            actual = TimeFormat.range(
+                start = at(hour = 9),
+                end = at(hour = 9) + 6.days,
+                zone = TimeZone.UTC,
+            ),
+        )
+        assertEquals(
+            expected = "Fri 27 Nov 09:00 - Fri 18 Dec 10:00",
+            actual = TimeFormat.range(
+                start = at(hour = 9),
+                end = at(hour = 10) + 21.days,
+                zone = TimeZone.UTC,
+            ),
+        )
+    }
+
+    @Test
     fun relativeDatesNameNearbyDaysAndAddTheYearOnlyWhenItDiffers() {
         val today = LocalDate(
             year = 2026,

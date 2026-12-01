@@ -116,7 +116,7 @@ class TimelineConfigTest {
     }
 
     @Test
-    fun zoomPercentIsRelativeToTheScaleDefaultAndRoundsDown() {
+    fun zoomPercentIsRelativeToTheScaleDefaultAndRoundsToNearest() {
         assertEquals(
             expected = 100,
             actual = TimelineConfig.defaultFor(scale = TimeScale.Week).zoomPercent,
@@ -130,7 +130,7 @@ class TimelineConfigTest {
             actual = TimelineConfig.Default.withUnitWidth(widthDp = TimelineConfig.MinUnitWidthDp).zoomPercent,
         )
         assertEquals(
-            expected = 138,
+            expected = 139,
             actual = TimelineConfig.Default.withUnitWidth(widthDp = 100f).zoomPercent,
         )
     }
