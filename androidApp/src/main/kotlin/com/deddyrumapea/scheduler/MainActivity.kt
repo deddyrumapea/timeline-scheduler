@@ -7,8 +7,8 @@ import androidx.activity.enableEdgeToEdge
 import com.deddyrumapea.scheduler.data.RoomScheduleRepository
 import com.deddyrumapea.scheduler.data.db.schedulerDatabase
 import com.deddyrumapea.scheduler.presentation.App
-import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
+import kotlinx.datetime.TimeZone
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

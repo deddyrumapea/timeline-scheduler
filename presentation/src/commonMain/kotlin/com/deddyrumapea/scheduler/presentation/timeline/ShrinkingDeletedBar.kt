@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
-import com.deddyrumapea.scheduler.presentation.scheduler.DeletedTask
+import com.deddyrumapea.scheduler.presentation.undo.DeletedTask
 import kotlin.math.roundToInt
 
 @Composable

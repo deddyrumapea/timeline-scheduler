@@ -41,7 +41,7 @@ import com.deddyrumapea.scheduler.presentation.common.RangeLineMinRowHeight
 import com.deddyrumapea.scheduler.presentation.common.rowHeight
 import com.deddyrumapea.scheduler.presentation.common.unitWidth
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
-import com.deddyrumapea.scheduler.presentation.scheduler.DeletedTask
+import com.deddyrumapea.scheduler.presentation.undo.DeletedTask
 import kotlin.math.floor
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone

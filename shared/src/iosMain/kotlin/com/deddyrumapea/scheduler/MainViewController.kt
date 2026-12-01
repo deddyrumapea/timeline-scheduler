@@ -4,8 +4,8 @@ import androidx.compose.ui.window.ComposeUIViewController
 import com.deddyrumapea.scheduler.data.RoomScheduleRepository
 import com.deddyrumapea.scheduler.data.db.schedulerDatabase
 import com.deddyrumapea.scheduler.presentation.App
-import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
+import kotlinx.datetime.TimeZone
 
 private val repository by lazy {
     RoomScheduleRepository(

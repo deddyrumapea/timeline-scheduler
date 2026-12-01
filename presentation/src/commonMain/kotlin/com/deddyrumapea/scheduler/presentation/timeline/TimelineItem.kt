@@ -41,7 +41,6 @@ import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import com.deddyrumapea.scheduler.presentation.common.TimeFormat
 import com.deddyrumapea.scheduler.presentation.common.rowHeight
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
-import com.deddyrumapea.scheduler.presentation.scheduler.AccessibilityNudge
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.time.Instant

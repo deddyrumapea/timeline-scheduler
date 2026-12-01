@@ -1,4 +1,4 @@
-package com.deddyrumapea.scheduler.presentation.designsystem
+package com.deddyrumapea.scheduler.presentation.undo
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -32,11 +32,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.deddyrumapea.scheduler.presentation.common.rememberUntilExitFinishes
+import com.deddyrumapea.scheduler.presentation.designsystem.TouchTargetSize
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.Elevation
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.elevation
-import com.deddyrumapea.scheduler.presentation.scheduler.DeletedTask
-import com.deddyrumapea.scheduler.presentation.scheduler.UndoWindowMillis
 
 @Composable
 fun UndoBar(

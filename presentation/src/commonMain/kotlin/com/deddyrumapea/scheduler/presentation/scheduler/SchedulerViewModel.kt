@@ -12,24 +12,38 @@ import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import com.deddyrumapea.scheduler.domain.repository.Schedule
 import com.deddyrumapea.scheduler.domain.repository.ScheduleRepository
-import com.deddyrumapea.scheduler.domain.rules.SheetTimes
-import com.deddyrumapea.scheduler.domain.rules.TimeMath
 import com.deddyrumapea.scheduler.domain.rules.TimelineRange
-import com.deddyrumapea.scheduler.presentation.tasksheet.PickerState
 import com.deddyrumapea.scheduler.presentation.tasksheet.PickerTarget
 import com.deddyrumapea.scheduler.presentation.tasksheet.TaskEditor
-import com.deddyrumapea.scheduler.presentation.tasksheet.TitleInput
-import com.deddyrumapea.scheduler.presentation.tasksheet.firstOfMonth
-import com.deddyrumapea.scheduler.presentation.tasksheet.shiftedMonth
-import com.deddyrumapea.scheduler.presentation.tasksheet.timeAt
-import com.deddyrumapea.scheduler.presentation.tasksheet.withPicked
+import com.deddyrumapea.scheduler.presentation.tasksheet.withCalendarToggled
+import com.deddyrumapea.scheduler.presentation.tasksheet.withDatePicked
+import com.deddyrumapea.scheduler.presentation.tasksheet.withEditor
+import com.deddyrumapea.scheduler.presentation.tasksheet.withEditorCancelled
+import com.deddyrumapea.scheduler.presentation.tasksheet.withEditorOpenedFor
+import com.deddyrumapea.scheduler.presentation.tasksheet.withEditorSubmitted
+import com.deddyrumapea.scheduler.presentation.tasksheet.withMonthShown
+import com.deddyrumapea.scheduler.presentation.tasksheet.withNewDraftAround
+import com.deddyrumapea.scheduler.presentation.tasksheet.withPickerToggled
+import com.deddyrumapea.scheduler.presentation.tasksheet.withTimePicked
+import com.deddyrumapea.scheduler.presentation.tasksheet.withTitleFocus
+import com.deddyrumapea.scheduler.presentation.timeline.AccessibilityNudge
 import com.deddyrumapea.scheduler.presentation.timeline.DragMode
 import com.deddyrumapea.scheduler.presentation.timeline.DragOutcome
-import com.deddyrumapea.scheduler.presentation.timeline.DragSession
+import com.deddyrumapea.scheduler.presentation.timeline.withAutoScrolledBy
+import com.deddyrumapea.scheduler.presentation.timeline.withBarDragStarted
+import com.deddyrumapea.scheduler.presentation.timeline.withDragCancelled
+import com.deddyrumapea.scheduler.presentation.timeline.withDragEnded
+import com.deddyrumapea.scheduler.presentation.timeline.withDrawStarted
+import com.deddyrumapea.scheduler.presentation.timeline.withFingerDraggedBy
+import com.deddyrumapea.scheduler.presentation.timeline.withNudged
+import com.deddyrumapea.scheduler.presentation.undo.DeletedTask
+import com.deddyrumapea.scheduler.presentation.undo.UndoWindowMillis
+import com.deddyrumapea.scheduler.presentation.undo.deletionOf
+import com.deddyrumapea.scheduler.presentation.undo.withDeleted
+import com.deddyrumapea.scheduler.presentation.undo.withDeletionUndone
+import com.deddyrumapea.scheduler.presentation.undo.withUndoOfferExpired
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -39,7 +53,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 class SchedulerViewModel(
     private val repository: ScheduleRepository,
@@ -129,13 +142,7 @@ class SchedulerViewModel(
         }
     }
 
-    fun select(id: String?) = updateAndSaveIfChanged {
-        if (!browseControlsEnabled) {
-            this
-        } else {
-            copy(mode = if (id == null) ScreenMode.Idle else ScreenMode.Selected(taskId = id))
-        }
-    }
+    fun select(id: String?) = updateAndSaveIfChanged { withSelected(id = id) }
 
     fun stepBack() {
         when (uiState.mode) {
@@ -151,21 +158,11 @@ class SchedulerViewModel(
         task: Task,
         downViewportX: Float,
     ) = updateAndSaveIfChanged {
-        if (!browseControlsEnabled) {
-            this
-        } else {
-            copy(
-                mode = ScreenMode.Dragging(
-                    session = newDragSession(
-                        mode = mode,
-                        task = task,
-                        downViewportX = downViewportX,
-                        row = NoRow,
-                    ),
-                    highlightedTaskId = task.id,
-                ),
-            )
-        }
+        withBarDragStarted(
+            mode = mode,
+            task = task,
+            downViewportX = downViewportX,
+        )
     }
 
     fun startDraw(
@@ -173,133 +170,48 @@ class SchedulerViewModel(
         row: Int,
         downViewportX: Float,
     ) = updateAndSaveIfChanged {
-        if (!browseControlsEnabled) return@updateAndSaveIfChanged this
-        val step = config.snap ?: TimeMath.SnapOffCommitStep
-        val anchor = TimeMath.snap(
-            time = at,
-            step = config.snap,
-            calendarAlignedOrigin = range.start,
-        ).coerceIn(
-            range.start,
-            range.end - step,
-        )
-        val oneStepTask = Task(
-            id = DrawingTaskId,
-            title = "",
-            start = anchor,
-            end = anchor + step,
-            hue = TaskHue.Indigo,
-        )
-        copy(
-            mode = ScreenMode.Dragging(
-                session = newDragSession(
-                    mode = DragMode.Draw,
-                    task = oneStepTask,
-                    downViewportX = downViewportX,
-                    row = row,
-                ),
-                highlightedTaskId = selectedId,
-            ),
+        withDrawStarted(
+            at = at,
+            row = row,
+            downViewportX = downViewportX,
         )
     }
 
     fun dragBy(
         dxPx: Float,
         pxPerMs: Double,
-    ) = updateDrag { session ->
-        session.movedTo(
-            fingerDx = session.fingerDx + dxPx,
-            autoScrollDx = session.autoScrollDx,
+    ) = updateAndSaveIfChanged {
+        withFingerDraggedBy(
+            dxPx = dxPx,
             pxPerMs = pxPerMs,
-            step = config.snap,
-            range = range,
         )
     }
 
     fun autoScrolled(
         dxPx: Float,
         pxPerMs: Double,
-    ) = updateDrag { session ->
-        session.movedTo(
-            fingerDx = session.fingerDx,
-            autoScrollDx = session.autoScrollDx + dxPx,
+    ) = updateAndSaveIfChanged {
+        withAutoScrolledBy(
+            dxPx = dxPx,
             pxPerMs = pxPerMs,
-            step = config.snap,
-            range = range,
         )
     }
 
     fun endDrag(): DragOutcome {
-        val dragging = uiState.mode as? ScreenMode.Dragging ?: return DragOutcome.None
-        val session = dragging.session
-        return if (session.mode == DragMode.Draw) {
-            openSheetForDrawnTask(session = session)
-        } else {
-            commitMoveOrResizeAndEndDragInOneWrite(session = session)
-        }
+        val end = uiState.withDragEnded(newDraftId = newId())
+        updateAndSaveIfChanged { end.state }
+        return end.outcome
     }
 
-    private fun openSheetForDrawnTask(session: DragSession): DragOutcome {
-        val rowBelow = if (session.drawRow >= uiState.tasks.size) uiState.tasks.size else session.drawRow + 1
-        openDraft(
-            start = session.preview.start,
-            end = session.preview.end,
-            index = rowBelow,
-        )
-        return DragOutcome.Drawn
-    }
-
-    private fun commitMoveOrResizeAndEndDragInOneWrite(session: DragSession): DragOutcome {
-        val changed = session.preview != session.original
-        updateAndSaveIfChanged {
-            copy(
-                tasks = if (changed) tasks.replacing(task = session.preview) else tasks,
-                mode = ScreenMode.Selected(taskId = session.original.id),
-            )
-        }
-        return if (changed) DragOutcome.Committed else DragOutcome.Unchanged
-    }
-
-    fun cancelDrag() = updateAndSaveIfChanged {
-        val dragging = mode as? ScreenMode.Dragging ?: return@updateAndSaveIfChanged this
-        copy(mode = dragging.highlightedTaskId?.let { ScreenMode.Selected(taskId = it) } ?: ScreenMode.Idle)
-    }
+    fun cancelDrag() = updateAndSaveIfChanged { withDragCancelled() }
 
     fun nudge(
         id: String,
         nudge: AccessibilityNudge,
     ) = updateAndSaveIfChanged {
-        val task = tasks.firstOrNull { it.id == id } ?: return@updateAndSaveIfChanged this
-        val step = config.snap ?: NudgeStepWithoutSnap
-        val moved = when (nudge) {
-            AccessibilityNudge.Earlier -> TimeMath.move(
-                task = task,
-                delta = -step,
-                step = config.snap,
-                range = range,
-            )
-            AccessibilityNudge.Later -> TimeMath.move(
-                task = task,
-                delta = step,
-                step = config.snap,
-                range = range,
-            )
-            AccessibilityNudge.Extend -> TimeMath.resizeEnd(
-                task = task,
-                delta = step,
-                step = config.snap,
-                range = range,
-            ).task
-            AccessibilityNudge.Shorten -> TimeMath.resizeEnd(
-                task = task,
-                delta = -step,
-                step = config.snap,
-                range = range,
-            ).task
-        }
-        copy(
-            tasks = tasks.replacing(task = moved),
-            mode = if (browseControlsEnabled) ScreenMode.Selected(taskId = id) else mode,
+        withNudged(
+            id = id,
+            nudge = nudge,
         )
     }
 
@@ -312,206 +224,62 @@ class SchedulerViewModel(
     fun setRowHeight(height: Dp) = updateConfig { withRowHeight(heightDp = height.value) }
     fun resetConfig() = updateConfig { TimelineConfig.Default }
 
-    fun startCreate(around: Instant) {
-        val state = uiState
-        if (!state.browseControlsEnabled) return
-        val length = maxOf(
-            DefaultDraftLength,
-            state.config.snap ?: DefaultDraftLength,
-        )
-        val snappedStart = TimeMath.snap(
-            time = around,
-            step = state.config.snap ?: TimeMath.SnapOffCommitStep,
-            calendarAlignedOrigin = state.range.start,
-        ).coerceIn(
-            state.range.start,
-            state.range.end - length,
-        )
-        val selectedIndex = state.tasks.indexOfFirst { it.id == state.selectedId }
-        val rowBelowSelectionOrAtEnd = if (selectedIndex >= 0) selectedIndex + 1 else state.tasks.size
-        openDraft(
-            start = snappedStart,
-            end = snappedStart + length,
-            index = rowBelowSelectionOrAtEnd,
+    fun startCreate(around: Instant) = updateAndSaveIfChanged {
+        withNewDraftAround(
+            around = around,
+            draftId = newId(),
         )
     }
 
-    fun startEdit(id: String) {
-        if (!uiState.browseControlsEnabled) return
-        val index = uiState.tasks.indexOfFirst { it.id == id }
-        if (index < 0) return
-        val task = uiState.tasks[index]
-        updateAndSaveIfChanged {
-            copy(
-                mode = ScreenMode.Editing(
-                    editor = newEditor(
-                        draft = task,
-                        original = task,
-                        index = index,
-                    ),
-                ),
-            )
-        }
-    }
+    fun startEdit(id: String) = updateAndSaveIfChanged { withEditorOpenedFor(taskId = id) }
 
     fun setTitle(title: String) = updateEditor { copy(draft = draft.copy(title = title)) }
     fun setHue(hue: TaskHue) = updateEditor { copy(draft = draft.copy(hue = hue)) }
-
-    fun onTitleFocusChanged(focused: Boolean) = updateEditor {
-        val titleTookFocus = focused
-        copy(
-            title = title.focusChanged(now = focused),
-            picker = if (titleTookFocus) null else picker,
-        )
-    }
-
+    fun onTitleFocusChanged(focused: Boolean) = updateEditor { withTitleFocus(focused = focused) }
     fun onKeyboardChanged(up: Boolean) = updateEditor { copy(title = title.keyboardChanged(up = up)) }
 
     fun togglePicker(target: PickerTarget) = updateEditor {
-        val isAlreadyOpen = picker?.target == target
-        if (isAlreadyOpen) {
-            copy(picker = null)
-        } else {
-            copy(
-                picker = PickerState(
-                    target = target,
-                    calendarOpen = false,
-                    month = monthOf(time = timeAt(target = target)),
-                ),
-            )
-        }
-    }
-
-    fun toggleCalendar() = updateEditor {
-        val openPicker = picker ?: return@updateEditor this
-        copy(
-            picker = openPicker.copy(
-                calendarOpen = !openPicker.calendarOpen,
-                month = monthOf(time = timeAt(target = openPicker.target)),
-            ),
-        )
-    }
-
-    fun showMonth(by: Int) {
-        val ui = uiState.picker ?: return
-        val wouldLeaveAllowedRange = (by < 0 && !ui.canShowPreviousMonth) || (by > 0 && !ui.canShowNextMonth)
-        if (wouldLeaveAllowedRange) return
-        updateEditor { copy(picker = picker?.shiftedMonth(by = by)) }
-    }
-
-    fun pickDate(date: LocalDate) {
-        val ui = uiState.picker ?: return
-        if (date !in ui.allowed) return
-        val state = uiState
-        val sameTimeOfDayOnPickedDate = SheetTimes.keepingTimeOfDayOn(
-            time = ui.value,
-            date = date,
+        withPickerToggled(
+            target = target,
             zone = timeZone,
         )
-        updateEditor {
-            withPicked(
-                time = sameTimeOfDayOnPickedDate,
-                target = ui.target,
-                config = state.config,
-                range = state.range,
-            ).copy(picker = picker?.copy(calendarOpen = !ui.showsTimeWheel))
-        }
     }
 
-    fun pickTime(time: Instant) {
-        val ui = uiState.picker ?: return
-        val state = uiState
-        updateEditor {
-            withPicked(
-                time = time,
-                target = ui.target,
-                config = state.config,
-                range = state.range,
-            )
-        }
-    }
+    fun toggleCalendar() = updateEditor { withCalendarToggled(zone = timeZone) }
+    fun showMonth(by: Int) = updateAndSaveIfChanged { withMonthShown(by = by) }
+    fun pickDate(date: LocalDate) = updateAndSaveIfChanged { withDatePicked(date = date) }
+    fun pickTime(time: Instant) = updateAndSaveIfChanged { withTimePicked(time = time) }
 
     fun submitEditor(): Boolean {
         val editor = uiState.editor ?: return false
         if (!editor.canSubmit) return false
-        val draft = editor.draft.copy(title = editor.draft.title.trim())
-        updateAndSaveIfChanged {
-            copy(
-                tasks = if (editor.isNew) {
-                    tasks.withInserted(
-                        index = editor.draftRow,
-                        task = draft,
-                    )
-                } else {
-                    tasks.replacing(task = draft)
-                },
-                mode = ScreenMode.Selected(taskId = draft.id),
-                reveal = revealOf(id = draft.id),
-            )
-        }
+        updateAndSaveIfChanged { withEditorSubmitted(reveal = revealOf(id = editor.draft.id)) }
         return true
     }
 
-    fun cancelEditor() {
-        val editor = uiState.editor ?: return
-        val modeWithoutDraft = editor.original?.let { ScreenMode.Selected(taskId = it.id) } ?: ScreenMode.Idle
-        updateAndSaveIfChanged { copy(mode = modeWithoutDraft) }
-    }
+    fun cancelEditor() = updateAndSaveIfChanged { withEditorCancelled() }
 
     fun onRevealHandled(request: RevealRequest) = updateWithoutSaving {
         if (reveal == request) copy(reveal = null) else this
     }
 
     fun duplicate(id: String) {
-        val index = uiState.tasks.indexOfFirst { it.id == id }
-        if (index < 0) return
-        val duplicate = uiState.tasks[index].copy(id = newId())
+        if (uiState.tasks.none { it.id == id }) return
+        val duplicateId = newId()
         updateAndSaveIfChanged {
-            copy(
-                tasks = tasks.withInserted(
-                    index = index + 1,
-                    task = duplicate,
-                ),
-                mode = ScreenMode.Selected(taskId = duplicate.id),
-                reveal = revealOf(id = duplicate.id),
+            withDuplicated(
+                id = id,
+                duplicateId = duplicateId,
+                reveal = revealOf(id = duplicateId),
             )
         }
     }
 
-    fun cycleHue(id: String) = updateAndSaveIfChanged {
-        copy(tasks = tasks.map { if (it.id == id) it.copy(hue = nextHue(hue = it.hue)) else it })
-    }
+    fun cycleHue(id: String) = updateAndSaveIfChanged { withHueCycled(id = id) }
 
     fun delete(id: String): Boolean {
-        val index = uiState.tasks.indexOfFirst { it.id == id }
-        if (index < 0) return false
-        val deleted = DeletedTask(
-            task = uiState.tasks[index],
-            index = index,
-        )
-        updateAndSaveIfChanged {
-            val next = when (val m = mode) {
-                is ScreenMode.Editing -> {
-                    val deletedTaskIsOpenInSheet = m.editor.draft.id == id
-                    if (deletedTaskIsOpenInSheet) {
-                        ScreenMode.Idle
-                    } else {
-                        ScreenMode.Editing(
-                            editor = m.editor.withDraftRowFollowing(
-                                changedRow = index,
-                                rowDelta = -1,
-                            ),
-                        )
-                    }
-                }
-                else -> ScreenMode.Idle
-            }
-            copy(
-                tasks = tasks.filterNot { it.id == id },
-                mode = next,
-                undoableDeletion = deleted,
-            )
-        }
+        val deleted = uiState.tasks.deletionOf(id = id) ?: return false
+        updateAndSaveIfChanged { withDeleted(deleted = deleted) }
         withdrawUndoAfterUndoWindow(deleted = deleted)
         return true
     }
@@ -520,115 +288,15 @@ class SchedulerViewModel(
         undoExpiryTimer?.cancel()
         undoExpiryTimer = viewModelScope.launch {
             delay(timeMillis = UndoWindowMillis.toLong())
-            updateWithoutSaving { if (undoableDeletion == deleted) copy(undoableDeletion = null) else this }
+            updateWithoutSaving { withUndoOfferExpired(deleted = deleted) }
         }
     }
 
     fun undoDelete() {
-        val deleted = uiState.undoableDeletion ?: return
+        if (uiState.undoableDeletion == null) return
         undoExpiryTimer?.cancel()
-        updateAndSaveIfChanged {
-            if (tasks.any { it.id == deleted.task.id }) return@updateAndSaveIfChanged copy(undoableDeletion = null)
-            val index = deleted.index.coerceIn(
-                0,
-                tasks.size,
-            )
-            val next = when (val m = mode) {
-                is ScreenMode.Editing -> ScreenMode.Editing(
-                    editor = m.editor.withDraftRowFollowing(
-                        changedRow = index,
-                        rowDelta = +1,
-                    ),
-                )
-                is ScreenMode.Dragging -> m
-                else -> ScreenMode.Selected(taskId = deleted.task.id)
-            }
-            copy(
-                tasks = tasks.withInserted(
-                    index = index,
-                    task = deleted.task,
-                ),
-                mode = next,
-                undoableDeletion = null,
-            )
-        }
+        updateAndSaveIfChanged { withDeletionUndone() }
     }
-
-    private fun TaskEditor.withDraftRowFollowing(
-        changedRow: Int,
-        rowDelta: Int,
-    ): TaskEditor {
-        val editedTaskHasNoRowOfItsOwn = !isNew
-        if (editedTaskHasNoRowOfItsOwn) return this
-        val isInsertion = rowDelta > 0
-        val changeIsAtOrAboveDraft = if (isInsertion) changedRow <= draftRow else changedRow < draftRow
-        return if (changeIsAtOrAboveDraft) copy(draftRow = draftRow + rowDelta) else this
-    }
-
-    private fun openDraft(
-        start: Instant,
-        end: Instant,
-        index: Int,
-    ) {
-        val draft = Task(
-            id = newId(),
-            title = "",
-            start = start,
-            end = end,
-            hue = hueFor(taskCount = uiState.tasks.size),
-        )
-        updateAndSaveIfChanged {
-            copy(
-                mode = ScreenMode.Editing(
-                    editor = newEditor(
-                        draft = draft,
-                        original = null,
-                        index = index,
-                    ),
-                ),
-            )
-        }
-    }
-
-    private fun newEditor(
-        draft: Task,
-        original: Task?,
-        index: Int,
-    ): TaskEditor {
-        val newTaskOpensWithTitleFocused = original == null
-        return TaskEditor(
-            draft = draft,
-            original = original,
-            draftRow = index,
-            picker = null,
-            title = TitleInput(
-                focused = newTaskOpensWithTitleFocused,
-                keyboardUp = false,
-                keyboardShownSinceFocus = false,
-                hasHadFocus = false,
-            ),
-        )
-    }
-
-    private fun newDragSession(
-        mode: DragMode,
-        task: Task,
-        downViewportX: Float,
-        row: Int,
-    ) = DragSession(
-        mode = mode,
-        original = task,
-        downViewportX = downViewportX,
-        drawRow = row,
-        fingerDx = 0f,
-        autoScrollDx = 0f,
-        preview = task,
-        isPinnedAtMinimumLength = false,
-        snapStepsCrossed = 0,
-    )
-
-    private fun monthOf(time: Instant): LocalDate =
-        firstOfMonth(date = time.toLocalDateTime(timeZone = timeZone).date)
 
     private fun revealOf(id: String) = RevealRequest(
         taskId = id,
@@ -637,10 +305,6 @@ class SchedulerViewModel(
 
     @OptIn(ExperimentalUuidApi::class)
     private fun newId() = Uuid.random().toString()
-
-    private fun hueFor(taskCount: Int): TaskHue = NewTaskHues[taskCount % NewTaskHues.size]
-
-    private fun nextHue(hue: TaskHue): TaskHue = TaskHue.entries[(hue.ordinal + 1) % TaskHue.entries.size]
 
     private inline fun updateAndSaveIfChanged(block: SchedulerUiState.() -> SchedulerUiState) {
         val before = uiState
@@ -658,25 +322,11 @@ class SchedulerViewModel(
     private inline fun updateConfig(block: TimelineConfig.() -> TimelineConfig) =
         updateAndSaveIfChanged { copy(config = config.block()) }
 
-    private inline fun updateEditor(crossinline block: TaskEditor.() -> TaskEditor) = updateAndSaveIfChanged {
-        val editing = mode as? ScreenMode.Editing ?: return@updateAndSaveIfChanged this
-        copy(mode = ScreenMode.Editing(editor = editing.editor.block()))
-    }
-
-    private inline fun updateDrag(crossinline block: SchedulerUiState.(DragSession) -> DragSession) =
-        updateAndSaveIfChanged {
-            val dragging = mode as? ScreenMode.Dragging ?: return@updateAndSaveIfChanged this
-            copy(mode = dragging.copy(session = block(dragging.session)))
-        }
+    private inline fun updateEditor(crossinline block: TaskEditor.() -> TaskEditor) =
+        updateAndSaveIfChanged { withEditor { block() } }
 
     private companion object {
-        const val NoRow = -1
-        const val DrawingTaskId = "drawing"
         const val MillisPerMinute = 60_000L
-        val DefaultDraftLength = 1.hours
-        val NudgeStepWithoutSnap = 15.minutes
-        val HueThatReadsAsPast = TaskHue.Slate
-        val NewTaskHues = TaskHue.entries.filter { it != HueThatReadsAsPast }
 
         fun millisUntilNextMinute(current: Instant): Long =
             MillisPerMinute - current.toEpochMilliseconds() % MillisPerMinute

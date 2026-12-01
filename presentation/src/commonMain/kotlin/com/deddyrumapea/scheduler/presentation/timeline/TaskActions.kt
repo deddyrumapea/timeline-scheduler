@@ -1,7 +1,6 @@
 package com.deddyrumapea.scheduler.presentation.timeline
 
 import com.deddyrumapea.scheduler.domain.model.Task
-import com.deddyrumapea.scheduler.presentation.scheduler.AccessibilityNudge
 import kotlin.time.Instant
 
 class TaskActions(
