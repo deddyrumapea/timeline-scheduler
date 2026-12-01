@@ -7,6 +7,11 @@ A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Mu
 - Android: `./gradlew :androidApp:installDebug`, or use the IDE run configuration.
 - iOS: open `iosApp/iosApp.xcodeproj` in Xcode and run the `iosApp` scheme on a simulator.
 - Tests: `./gradlew :domain:testAndroidHostTest :presentation:testAndroidHostTest`.
+- UI tests (one shared suite in `presentation/src/uiTest`, TC-01 to TC-24):
+  - Android emulator: `./gradlew :presentation:connectedAndroidDeviceTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, then `adb pull /sdcard/Android/data/com.deddyrumapea.scheduler.presentation.test/files/test-evidence/. docs/test-evidence/android/`.
+  - iOS simulator: `./gradlew :presentation:iosSimulatorArm64Test`. Screenshots land in `presentation/build/test-evidence/ios`.
+  - Persistence with the real Room database (TC-20, Android): `./gradlew :androidApp:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, then pull `/sdcard/Android/data/com.deddyrumapea.scheduler/files/test-evidence/`.
+  - Evidence from the last run is in `docs/test-evidence`.
 
 ## Using it
 

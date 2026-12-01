@@ -207,6 +207,7 @@ fun SettingsSheet(
 
             PrimaryButton(
                 text = "Done",
+                enabled = true,
                 onClick = {
                     scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
                 },

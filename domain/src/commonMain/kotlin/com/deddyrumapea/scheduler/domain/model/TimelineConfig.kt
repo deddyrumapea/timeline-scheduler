@@ -1,5 +1,6 @@
 package com.deddyrumapea.scheduler.domain.model
 
+import kotlin.math.roundToInt
 import kotlin.time.Duration
 
 data class TimelineConfig(
@@ -8,7 +9,7 @@ data class TimelineConfig(
     val snap: Duration?,
     val rowHeightDp: Float,
 ) {
-    val zoomPercent: Int get() = (unitWidthDp / timeScale.defaultUnitWidthDp * 100).toInt()
+    val zoomPercent: Int get() = (unitWidthDp / timeScale.defaultUnitWidthDp * 100).roundToInt()
 
     fun withTimeScale(scale: TimeScale): TimelineConfig =
         if (scale == timeScale) {

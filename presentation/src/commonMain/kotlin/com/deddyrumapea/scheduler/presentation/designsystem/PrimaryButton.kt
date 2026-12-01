@@ -19,6 +19,7 @@ import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
 @Composable
 fun PrimaryButton(
     text: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
@@ -30,6 +31,7 @@ fun PrimaryButton(
             .clip(shape = RoundedCornerShape(size = Radius.Lg))
             .background(color = colors.accent)
             .clickable(
+                enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
             ),
