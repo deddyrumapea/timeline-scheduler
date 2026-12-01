@@ -1,5 +1,6 @@
 package com.deddyrumapea.scheduler.presentation.ui.timeline
 
+import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
 import com.deddyrumapea.scheduler.presentation.ui.rowHeight
 import com.deddyrumapea.scheduler.presentation.ui.RangeLineMinRowHeight
 import androidx.compose.animation.core.SnapSpec
@@ -326,8 +327,7 @@ private fun NowLine(state: TimelineState, now: () -> Instant) {
 private fun SnapGuides(state: TimelineState, drag: DragController, draft: () -> Task?) {
     val accent = SchedulerTheme.colors.accent
     val session = drag.session
-    var last by remember { mutableStateOf<DragSession?>(null) }
-    if (session != null) last = session
+    val last = rememberLastNonNull(session)
     val active = session != null || draft() != null
     val alpha by animateFloatAsState(if (active) 1f else 0f, tween(if (active) 90 else 150))
     Spacer(
@@ -521,9 +521,13 @@ private fun TimelineItem(
                                     change.consume()
                                     drag.dragBy(amount.x)
                                 },
+                                // Confirm only a drop that changed something. A drag cancelled by back
+                                // ends here too, and must not feel like it landed.
                                 onDragEnd = {
-                                    drag.finish()?.let { commit(it) }
-                                    onHaptic(HapticFeedbackType.Confirm)
+                                    drag.finish()?.let {
+                                        commit(it)
+                                        onHaptic(HapticFeedbackType.Confirm)
+                                    }
                                 },
                                 onDragCancel = { drag.cancel() },
                             )
@@ -566,9 +570,13 @@ private fun TimelineItem(
                                     else state.timeToX(currentTask.end) - inside) - state.scrollX
                                     drag.start(edge, currentTask, handleViewportLeft + offset.x)
                                 },
+                                // Confirm only a drop that changed something. A drag cancelled by back
+                                // ends here too, and must not feel like it landed.
                                 onDragEnd = {
-                                    drag.finish()?.let { commit(it) }
-                                    onHaptic(HapticFeedbackType.Confirm)
+                                    drag.finish()?.let {
+                                        commit(it)
+                                        onHaptic(HapticFeedbackType.Confirm)
+                                    }
                                 },
                                 onDragCancel = { drag.cancel() },
                                 onHorizontalDrag = { change, dx ->

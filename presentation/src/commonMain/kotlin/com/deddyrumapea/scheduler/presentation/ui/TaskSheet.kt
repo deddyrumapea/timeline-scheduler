@@ -120,6 +120,7 @@ private val WheelRow = 44.dp
 @Composable
 fun TaskSheet(
     editor: TaskEditor,
+    open: Boolean,
     config: TimelineConfig,
     range: TimeRange,
     zone: TimeZone,
@@ -142,6 +143,9 @@ fun TaskSheet(
     var titleFocused by remember(draft.id) { mutableStateOf(editor.isNew) }
     var keyboardSeen by remember(draft.id) { mutableStateOf(false) }
     val dragOffset = remember { Animatable(0f) }
+    // A swipe-down leaves the offset where the finger let go while the sheet slides out. Reopening
+    // before that exit finishes reuses this composable, so start each opening from rest.
+    LaunchedEffect(open) { if (open) dragOffset.snapTo(0f) }
     val cancel by rememberUpdatedState(onCancel)
 
     Column(

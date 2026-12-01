@@ -37,16 +37,39 @@ data class TaskEditor(val draft: Task, val original: Task?, val index: Int) {
 /** A deleted task and the row it came from, kept so Undo can put it back exactly. */
 data class DeletedTask(val task: Task, val index: Int)
 
+/**
+ * What the user is doing with tasks, as committed state. One value, so "editing one task while
+ * another is selected" can't be written down. A drag in flight is not here: it lives in the UI and
+ * is layered on top as `ScreenMode`.
+ */
+sealed interface TaskMode {
+    data object Idle : TaskMode
+    data class Selected(val taskId: String) : TaskMode
+    data class Editing(val editor: TaskEditor) : TaskMode
+}
+
 data class SchedulerUiState(
     val tasks: List<Task>,
     val config: TimelineConfig,
-    val selectedId: String?,
     val range: TimeRange,
     val timeZone: TimeZone,
-    val editor: TaskEditor? = null,
+    val mode: TaskMode = TaskMode.Idle,
     /** False until the saved schedule has been read. The screen shows nothing before that. */
     val loaded: Boolean = true,
+    /** The saved schedule couldn't be read, so this session runs in memory and saves nothing. */
+    val storageUnavailable: Boolean = false,
 ) {
+    /** The open editor, if the mode is [TaskMode.Editing]. */
+    val editor: TaskEditor? get() = (mode as? TaskMode.Editing)?.editor
+
+    /** The highlighted task: the selected one, or the one being edited. */
+    val selectedId: String?
+        get() = when (mode) {
+            TaskMode.Idle -> null
+            is TaskMode.Selected -> mode.taskId
+            is TaskMode.Editing -> mode.editor.draft.id
+        }
+
     /** What the timeline shows: committed tasks with the editor's draft in its row. */
     val visibleTasks: List<Task>
         get() {
@@ -80,7 +103,6 @@ class SchedulerViewModel(
         SchedulerUiState(
             tasks = emptyList(),
             config = TimelineConfig(),
-            selectedId = null,
             range = TimelineRange.around(startedAt, timeZone),
             timeZone = timeZone,
             loaded = false,
@@ -99,9 +121,9 @@ class SchedulerViewModel(
             uiState = SchedulerUiState(
                 tasks = schedule.tasks,
                 config = schedule.config,
-                selectedId = null,
                 range = TimelineRange.around(startedAt, timeZone, schedule.tasks),
                 timeZone = timeZone,
+                storageUnavailable = loaded == null,
             )
             if (loaded == null) return@launch
             for (ignored in saves) {
@@ -111,10 +133,14 @@ class SchedulerViewModel(
         }
     }
 
-    fun select(id: String?) = update { copy(selectedId = id) }
+    /** Selects a task, or clears the selection with null. Ignored while the sheet is open. */
+    fun select(id: String?) = update {
+        if (mode is TaskMode.Editing) this else copy(mode = if (id == null) TaskMode.Idle else TaskMode.Selected(id))
+    }
 
+    /** A drop or an accessibility action. The task stays selected. */
     fun commitTask(task: Task) = update {
-        copy(tasks = tasks.map { if (it.id == task.id) task else it }, selectedId = task.id)
+        copy(tasks = tasks.map { if (it.id == task.id) task else it }, mode = if (mode is TaskMode.Editing) mode else TaskMode.Selected(task.id))
     }
 
     // Configuration
@@ -152,13 +178,13 @@ class SchedulerViewModel(
         val index = uiState.tasks.indexOfFirst { it.id == id }
         if (index < 0) return
         val task = uiState.tasks[index]
-        update { copy(editor = TaskEditor(task, task, index), selectedId = id) }
+        update { copy(mode = TaskMode.Editing(TaskEditor(task, task, index))) }
     }
 
     /** Live edits from the sheet. The timeline shows them immediately. */
     fun updateDraft(transform: Task.() -> Task) {
         val editor = uiState.editor ?: return
-        update { copy(editor = editor.copy(draft = editor.draft.transform())) }
+        update { copy(mode = TaskMode.Editing(editor.copy(draft = editor.draft.transform()))) }
     }
 
     /** Add or Save. Ignored while the title is blank. */
@@ -169,7 +195,7 @@ class SchedulerViewModel(
         update {
             val list = if (editor.isNew) tasks.toMutableList().apply { add(editor.index.coerceIn(0, size), draft) }
             else tasks.map { if (it.id == draft.id) draft else it }
-            copy(tasks = list, editor = null, selectedId = draft.id)
+            copy(tasks = list, mode = TaskMode.Selected(draft.id))
         }
         return true
     }
@@ -177,7 +203,7 @@ class SchedulerViewModel(
     /** Cancel or swipe down: a new draft disappears, an edited task returns to how it was. */
     fun cancelEditor() {
         val editor = uiState.editor ?: return
-        update { copy(editor = null, selectedId = if (editor.isNew) null else editor.original?.id) }
+        update { copy(mode = editor.original?.let { TaskMode.Selected(it.id) } ?: TaskMode.Idle) }
     }
 
     // Duplicate, recolor, delete
@@ -186,7 +212,7 @@ class SchedulerViewModel(
         val index = uiState.tasks.indexOfFirst { it.id == id }
         if (index < 0) return
         val copy = uiState.tasks[index].copy(id = newId())
-        update { copy(tasks = tasks.toMutableList().apply { add(index + 1, copy) }, selectedId = copy.id) }
+        update { copy(tasks = tasks.toMutableList().apply { add(index + 1, copy) }, mode = TaskMode.Selected(copy.id)) }
     }
 
     fun cycleHue(id: String) = update {
@@ -199,26 +225,35 @@ class SchedulerViewModel(
         if (index < 0) return null
         val deleted = DeletedTask(uiState.tasks[index], index)
         update {
-            copy(
-                tasks = tasks.filterNot { it.id == id },
-                selectedId = null,
-                editor = editor?.takeIf { it.draft.id != id },
-            )
+            val next = when (val m = mode) {
+                // Deleting a row above a new draft moves the draft's row up with it.
+                is TaskMode.Editing -> if (m.editor.draft.id == id) TaskMode.Idle else TaskMode.Editing(m.editor.shiftedFor(index, -1))
+                else -> TaskMode.Idle
+            }
+            copy(tasks = tasks.filterNot { it.id == id }, mode = next)
         }
         return deleted
     }
 
+    /** Undo. Puts the task back in its row and selects it, unless the sheet is open. */
     fun restore(deleted: DeletedTask) = update {
         if (tasks.any { it.id == deleted.task.id }) return@update this
-        copy(
-            tasks = tasks.toMutableList().apply { add(deleted.index.coerceIn(0, size), deleted.task) },
-            selectedId = deleted.task.id,
-        )
+        val index = deleted.index.coerceIn(0, tasks.size)
+        val next = when (val m = mode) {
+            // A new draft below the restored row keeps its place relative to the rows around it.
+            is TaskMode.Editing -> TaskMode.Editing(m.editor.shiftedFor(index, +1))
+            else -> TaskMode.Selected(deleted.task.id)
+        }
+        copy(tasks = tasks.toMutableList().apply { add(index, deleted.task) }, mode = next)
     }
+
+    /** A new draft's row follows a row inserted or removed at or above it. An edit has no row of its own. */
+    private fun TaskEditor.shiftedFor(changedRow: Int, by: Int): TaskEditor =
+        if (isNew && changedRow < index + (if (by > 0) 1 else 0)) copy(index = index + by) else this
 
     private fun openDraft(start: Instant, end: Instant, index: Int) {
         val draft = Task(id = newId(), title = "", start = start, end = end, hue = hueFor(uiState.tasks.size))
-        update { copy(editor = TaskEditor(draft, original = null, index = index), selectedId = draft.id) }
+        update { copy(mode = TaskMode.Editing(TaskEditor(draft, original = null, index = index))) }
     }
 
     @OptIn(ExperimentalUuidApi::class)

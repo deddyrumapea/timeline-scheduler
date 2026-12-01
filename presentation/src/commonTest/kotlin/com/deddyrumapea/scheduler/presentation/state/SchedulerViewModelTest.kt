@@ -150,4 +150,50 @@ class SchedulerViewModelTest {
         vm.startCreateDrawn(now, now + 2.hours, row = 99)
         assertEquals(vm.uiState.tasks.size, vm.uiState.editor!!.index)
     }
+
+    @Test
+    fun selectionAndEditingAreOneMode() {
+        val vm = vm()
+        vm.select(tasks[2].id)
+        assertEquals(TaskMode.Selected(tasks[2].id), vm.uiState.mode)
+        vm.startEdit(tasks[5].id)
+        assertEquals(tasks[5].id, vm.uiState.selectedId)
+        vm.select(tasks[1].id)
+        assertTrue(vm.uiState.mode is TaskMode.Editing, "tapping a bar can't change the selection under the sheet")
+        vm.cancelEditor()
+        assertEquals(TaskMode.Selected(tasks[5].id), vm.uiState.mode)
+    }
+
+    @Test
+    fun undoWhileAddingKeepsTheDraftBetweenTheSameRows() {
+        val vm = vm()
+        vm.select(tasks[3].id)
+        val deleted = vm.delete(tasks[1].id)!!
+        vm.select(tasks[3].id)
+        vm.startCreate(now)
+        // The draft goes right below task 3, which is row 2 after the delete.
+        assertEquals(3, vm.uiState.editor!!.index)
+        vm.restore(deleted)
+        assertTrue(vm.uiState.mode is TaskMode.Editing, "undo doesn't close the sheet")
+        val rows = vm.uiState.visibleTasks.map { it.id }
+        assertEquals(rows.indexOf(tasks[3].id) + 1, rows.indexOf(vm.uiState.editor!!.draft.id))
+    }
+
+    @Test
+    fun deletingARowAboveTheDraftKeepsItsPlace() {
+        val vm = vm()
+        vm.select(tasks[4].id)
+        vm.startCreate(now)
+        vm.delete(tasks[0].id)
+        val rows = vm.uiState.visibleTasks.map { it.id }
+        assertEquals(rows.indexOf(tasks[4].id) + 1, rows.indexOf(vm.uiState.editor!!.draft.id))
+    }
+
+    @Test
+    fun aFailedLoadIsVisibleInTheState() {
+        repository.schedule = null
+        assertTrue(vm().uiState.storageUnavailable)
+        repository.schedule = Schedule(tasks, TimelineConfig())
+        assertFalse(vm().uiState.storageUnavailable)
+    }
 }

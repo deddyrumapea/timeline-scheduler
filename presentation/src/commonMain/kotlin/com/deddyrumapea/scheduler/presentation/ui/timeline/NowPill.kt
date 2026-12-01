@@ -1,5 +1,6 @@
 package com.deddyrumapea.scheduler.presentation.ui.timeline
 
+import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -79,8 +80,7 @@ internal fun BoxScope.NowPill(
     var pressed by remember { mutableStateOf(false) }
     val press by animateFloatAsState(if (pressed) 0.96f else 1f, tween(90))
     // Keep the chevron on the side it docked to while it folds away on the way back.
-    var lastDocked by remember { mutableStateOf(NowSide.Ahead) }
-    if (docked) lastDocked = side
+    val lastDocked = rememberLastNonNull(side.takeIf { docked }) ?: NowSide.Ahead
     val chevronFirst = lastDocked == NowSide.Behind
 
     Row(

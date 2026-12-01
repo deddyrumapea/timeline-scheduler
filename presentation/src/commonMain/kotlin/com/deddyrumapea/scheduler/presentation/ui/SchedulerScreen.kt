@@ -40,7 +40,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideOutVertically
 import com.deddyrumapea.scheduler.presentation.state.DeletedTask
-import com.deddyrumapea.scheduler.presentation.state.TaskEditor
 import com.deddyrumapea.scheduler.presentation.ui.components.UndoBar
 import com.deddyrumapea.scheduler.presentation.ui.timeline.TaskActions
 import androidx.compose.ui.Alignment
@@ -110,6 +109,9 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         )
     }
     val session = drag.session
+    val mode = screenMode(ui.mode, session)
+    // Browsing: nothing in flight and no sheet. The floating buttons and the toolbar are live.
+    val browsing = mode is ScreenMode.Idle || mode is ScreenMode.Selected
     val now by rememberNow()
     val verticalScroll = rememberScrollState()
     var showSettings by remember { mutableStateOf(false) }
@@ -172,15 +174,14 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     // the settings sheet handle back themselves before this sees it.
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
-        isBackEnabled = session != null || editor != null || ui.selectedId != null,
-        onBackCompleted = {
-            when {
-                drag.session != null -> drag.cancel()
-                viewModel.uiState.editor != null -> viewModel.cancelEditor()
-                else -> viewModel.select(null)
-            }
-        },
+        isBackEnabled = mode != ScreenMode.Idle,
+        onBackCompleted = { stepBack(screenMode(viewModel.uiState.mode, drag.session), drag, viewModel) },
     )
+
+    // A drag can't continue under the sheet: opening it ends any drag still in flight.
+    LaunchedEffect(mode is ScreenMode.Editing) {
+        if (mode is ScreenMode.Editing) drag.cancel()
+    }
 
     // Keep the draft's row visible above the sheet (and the keyboard, which grows the sheet).
     LaunchedEffect(editor?.draft?.id, sheetHeight, config.rowHeight) {
@@ -205,17 +206,23 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
             AppBar(
                 overline = TimeFormat.overline(now.toLocalDateTime(ui.timeZone).date),
-                session = session,
-                editor = editor,
+                mode = mode,
                 onSettings = { showSettings = true },
-                onCancel = { if (session != null) drag.cancel() else viewModel.cancelEditor() },
+                onCancel = { stepBack(mode, drag, viewModel) },
             )
+            if (ui.storageUnavailable) {
+                BasicText(
+                    "Couldn't open your saved tasks. Changes in this session won't be saved.",
+                    style = SchedulerTheme.type.caption.copy(color = colors.danger),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
             // The scale toolbar steps aside while a task is open, to give the timeline room.
-            AnimatedVisibility(visible = editor == null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(visible = mode !is ScreenMode.Editing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
             Row(
                 Modifier
                     .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
-                    .alpha(if (session != null) 0.4f else 1f),
+                    .alpha(if (browsing) 1f else 0.4f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -224,14 +231,14 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                     selected = config.timeScale,
                     label = { it.label },
                     onSelect = viewModel::setTimeScale,
-                    enabled = session == null && editor == null,
+                    enabled = browsing,
                     modifier = Modifier.weight(1f),
                 )
                 SnapChip(
                     label = TimeFormat.snapChip(config.snap),
                     onCycle = viewModel::cycleSnap,
                     onOpenSettings = { showSettings = true },
-                    enabled = session == null && editor == null,
+                    enabled = browsing,
                 )
             }
             }
@@ -257,9 +264,8 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         }
 
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
-            val idle = session == null && editor == null
             AnimatedVisibility(
-                visible = idle,
+                visible = browsing,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(120)),
                 modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 28.dp),
@@ -272,7 +278,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 )
             }
             AnimatedVisibility(
-                visible = idle,
+                visible = browsing,
                 enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f),
                 exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 24.dp),
@@ -282,7 +288,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 })
             }
             AnimatedVisibility(
-                visible = !idle,
+                visible = !browsing,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(150)),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
@@ -308,8 +314,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         )
 
         // The task sheet. Remembers the last editor so it can slide out with its content.
-        var lastEditor by remember { mutableStateOf(editor) }
-        if (editor != null) lastEditor = editor
+        val lastEditor = rememberLastNonNull(editor)
         AnimatedVisibility(
             visible = editor != null,
             enter = slideInVertically(tween(280)) { it } + fadeIn(tween(180)),
@@ -319,6 +324,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
             lastEditor?.let { e ->
                 TaskSheet(
                     editor = e,
+                    open = editor != null,
                     config = config,
                     range = ui.range,
                     zone = ui.timeZone,
@@ -361,11 +367,23 @@ private fun dragToastText(session: DragSession, snap: kotlin.time.Duration?): St
     else -> "Snapping to ${TimeFormat.snapLong(snap)}"
 }
 
+/**
+ * Back and the app bar's Cancel step out of the current mode: a drag is dropped where it started,
+ * the sheet is cancelled, a selection is cleared. Idle has nothing to step out of.
+ */
+private fun stepBack(mode: ScreenMode, drag: DragController, viewModel: SchedulerViewModel) {
+    when (mode) {
+        is ScreenMode.Dragging -> drag.cancel()
+        is ScreenMode.Editing -> viewModel.cancelEditor()
+        is ScreenMode.Selected -> viewModel.select(null)
+        ScreenMode.Idle -> Unit
+    }
+}
+
 @Composable
 private fun AppBar(
     overline: String,
-    session: DragSession?,
-    editor: TaskEditor?,
+    mode: ScreenMode,
     onSettings: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -377,19 +395,20 @@ private fun AppBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            val (eyebrow, eyebrowColor) = when {
-                session?.mode == DragMode.Move -> "Moving task" to colors.accentInk
-                session?.mode == DragMode.ResizeStart -> "Resizing start" to colors.accentInk
-                session?.mode == DragMode.ResizeEnd -> "Resizing end" to colors.accentInk
-                session?.mode == DragMode.Draw -> "New task" to colors.accentInk
-                editor != null -> (if (editor.isNew) "New task" else "Editing task") to colors.accentInk
-                else -> overline to colors.ink3
+            val (eyebrow, eyebrowColor) = when (mode) {
+                ScreenMode.Idle, is ScreenMode.Selected -> overline to colors.ink3
+                is ScreenMode.Dragging -> when (mode.session.mode) {
+                    DragMode.Move -> "Moving task"
+                    DragMode.ResizeStart -> "Resizing start"
+                    DragMode.ResizeEnd -> "Resizing end"
+                    DragMode.Draw -> "New task"
+                } to colors.accentInk
+                is ScreenMode.Editing -> (if (mode.editor.isNew) "New task" else "Editing task") to colors.accentInk
             }
-            val title = when {
-                session?.mode == DragMode.Draw -> "Untitled"
-                session != null -> session.original.title
-                editor != null -> editor.draft.title.ifBlank { "Untitled" }
-                else -> "Schedule"
+            val title = when (mode) {
+                ScreenMode.Idle, is ScreenMode.Selected -> "Schedule"
+                is ScreenMode.Dragging -> if (mode.session.mode == DragMode.Draw) "Untitled" else mode.session.original.title
+                is ScreenMode.Editing -> mode.editor.draft.title.ifBlank { "Untitled" }
             }
             BasicText(eyebrow.uppercase(), style = type.overline.copy(color = eyebrowColor))
             BasicText(
@@ -400,10 +419,11 @@ private fun AppBar(
                 modifier = Modifier.padding(top = 2.dp).semantics { heading() },
             )
         }
-        when {
-            // A new task cancels from its sheet; editing and dragging cancel here.
-            session != null || (editor != null && !editor.isNew) -> TextAction("Cancel", onCancel)
-            editor == null -> IconButton(Icons.Sliders, "Timeline settings", onSettings)
+        when (mode) {
+            ScreenMode.Idle, is ScreenMode.Selected -> IconButton(Icons.Sliders, "Timeline settings", onSettings)
+            is ScreenMode.Dragging -> TextAction("Cancel", onCancel)
+            // A new task cancels from its sheet; an edit also cancels here.
+            is ScreenMode.Editing -> if (!mode.editor.isNew) TextAction("Cancel", onCancel)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.deddyrumapea.scheduler.presentation.ui.components
 
+import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -364,8 +365,7 @@ fun UndoBar(
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    var last by remember { mutableStateOf(deleted) }
-    if (deleted != null) last = deleted
+    val last = rememberLastNonNull(deleted)
     val remaining = remember { Animatable(1f) }
     val timeout by rememberUpdatedState(onTimeout)
     LaunchedEffect(deleted) {
