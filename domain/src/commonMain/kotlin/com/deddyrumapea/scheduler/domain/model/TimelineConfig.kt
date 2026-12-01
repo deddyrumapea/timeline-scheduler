@@ -5,10 +5,8 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
-/**
- * The unit of the time axis and everything that changes with it. A `null` snap step means
- * snapping is off (moves still commit to the whole minute).
- */
+val SnapOff: Duration? = null
+
 enum class TimeScale(
     val label: String,
     val unit: Duration,
@@ -22,7 +20,7 @@ enum class TimeScale(
         unit = 1.hours,
         minorTicks = 4,
         defaultUnitWidthDp = 72f,
-        snapOptions = listOf(5.minutes, 15.minutes, 30.minutes, 1.hours, null),
+        snapOptions = listOf(5.minutes, 15.minutes, 30.minutes, 1.hours, SnapOff),
         defaultSnap = 15.minutes,
     ),
     Day(
@@ -30,7 +28,7 @@ enum class TimeScale(
         unit = 1.days,
         minorTicks = 4,
         defaultUnitWidthDp = 96f,
-        snapOptions = listOf(1.hours, 6.hours, 12.hours, 1.days, null),
+        snapOptions = listOf(1.hours, 6.hours, 12.hours, 1.days, SnapOff),
         defaultSnap = 1.hours,
     ),
     Week(
@@ -38,17 +36,11 @@ enum class TimeScale(
         unit = 7.days,
         minorTicks = 7,
         defaultUnitWidthDp = 168f,
-        snapOptions = listOf(1.days, 7.days, null),
+        snapOptions = listOf(1.days, 7.days, SnapOff),
         defaultSnap = 1.days,
     ),
 }
 
-/**
- * Everything the user can configure about the timeline, as one immutable value.
- *
- * Sizes are plain dp numbers so this layer needs no UI toolkit. [snap] is also the minimum task
- * length, and `null` turns snapping off.
- */
 data class TimelineConfig(
     val timeScale: TimeScale,
     val unitWidthDp: Float,
@@ -57,16 +49,11 @@ data class TimelineConfig(
 ) {
     val zoomPercent: Int get() = (unitWidthDp / timeScale.defaultUnitWidthDp * 100).toInt()
 
-    /** Switching scale resets zoom and snap, since a 15 minute grid means nothing on a week axis. */
     fun withTimeScale(scale: TimeScale): TimelineConfig =
         if (scale == timeScale) {
             this
         } else {
-            copy(
-                timeScale = scale,
-                unitWidthDp = scale.defaultUnitWidthDp,
-                snap = scale.defaultSnap,
-            )
+            defaultFor(scale = scale).copy(rowHeightDp = rowHeightDp)
         }
 
     fun withUnitWidth(widthDp: Float): TimelineConfig =

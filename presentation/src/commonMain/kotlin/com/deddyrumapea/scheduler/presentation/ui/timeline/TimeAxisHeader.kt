@@ -34,16 +34,12 @@ import kotlin.time.Instant
 val AxisHeight = 52.dp
 
 private val PillHeight = 20.dp
-private val PillTop = 27.dp
+private val LowerTierPillTop = 27.dp
 private val PillHorizontalPadding = 14.dp
 private val PillEdgeMargin = 2.dp
 private val MidTickHeight = 8.dp
 private val MinorTickHeight = 4.dp
 
-/**
- * The time axis. Drawn on a Canvas for the visible units only, reading [TimelineState.scrollX] in
- * the draw phase, so scrolling just redraws it.
- */
 @Composable
 fun TimeAxisHeader(
     state: TimelineState,
@@ -59,8 +55,7 @@ fun TimeAxisHeader(
     val type = SchedulerTheme.type
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val scale = state.scale
-    // Formatting a label allocates; the set of labels per scale is small, so cache by unit index.
-    val labels = remember(
+    val axisLabelCacheByUnitIndex = remember(
         key1 = scale,
         key2 = zone,
     ) { HashMap<Long, String>() }
@@ -90,8 +85,8 @@ fun TimeAxisHeader(
                 else -> null
             }
             if (markedSpan != null) {
-                val x1 = state.timeToX(time = markedSpan.start) - scrollX
-                val x2 = state.timeToX(time = markedSpan.end) - scrollX
+                val x1 = state.timeToContentX(time = markedSpan.start) - scrollX
+                val x2 = state.timeToContentX(time = markedSpan.end) - scrollX
                 drawRect(
                     color = colors.accentSoft,
                     topLeft = Offset(
@@ -145,14 +140,13 @@ fun TimeAxisHeader(
                     )
                 }
                 if (unitIndex % labelStride == 0L) {
-                    val label = labels.getOrPut(unitIndex) {
-                        TimeFormat.axisLabel(
+                    val label = axisLabelCacheByUnitIndex.getOrPut(unitIndex) {
+                        TimeFormat.axisTickLabel(
                             scale = scale,
                             time = state.range.start + scale.unit * unitIndex.toDouble(),
                             zone = zone,
                         )
                     }
-                    // Labels near the right edge would otherwise wrap into the remaining width; let them clip.
                     drawText(
                         textMeasurer = measurer,
                         text = label,
@@ -183,10 +177,10 @@ fun TimeAxisHeader(
             if (edges != null) {
                 val startKind = if (session?.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
                 val endKind = if (session?.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
-                drawPill(
+                drawTimePillInLowerTier(
                     measurer = measurer,
-                    centerX = state.timeToX(time = edges.start) - scrollX,
-                    text = TimeFormat.pillLabel(
+                    centerX = state.timeToContentX(time = edges.start) - scrollX,
+                    text = TimeFormat.timePillLabel(
                         scale = scale,
                         time = edges.start,
                         zone = zone,
@@ -195,10 +189,10 @@ fun TimeAxisHeader(
                     colors = colors,
                     kind = startKind,
                 )
-                drawPill(
+                drawTimePillInLowerTier(
                     measurer = measurer,
-                    centerX = state.timeToX(time = edges.end) - scrollX,
-                    text = TimeFormat.pillLabel(
+                    centerX = state.timeToContentX(time = edges.end) - scrollX,
+                    text = TimeFormat.timePillLabel(
                         scale = scale,
                         time = edges.end,
                         zone = zone,
@@ -209,8 +203,8 @@ fun TimeAxisHeader(
                 )
             }
         }
-        // The now pill is a composable, not drawn here: when docked it is a real button with a shadow.
-        if (drag() == null && draft() == null) {
+        val isAnyTaskBeingEdited = drag() != null || draft() != null
+        if (!isAnyTaskBeingEdited) {
             NowPill(
                 state = state,
                 now = now,
@@ -224,8 +218,7 @@ fun TimeAxisHeader(
 
 private enum class PillKind { Active, Anchored }
 
-/** A time pill centered on [centerX] in the lower tier of the header. */
-private fun DrawScope.drawPill(
+private fun DrawScope.drawTimePillInLowerTier(
     measurer: TextMeasurer,
     centerX: Float,
     text: String,
@@ -244,7 +237,7 @@ private fun DrawScope.drawPill(
     val pillHeight = PillHeight.toPx()
     val pillWidth = layout.size.width + PillHorizontalPadding.toPx()
     val left = (centerX - pillWidth / 2f).coerceIn(PillEdgeMargin.toPx(), size.width - pillWidth - PillEdgeMargin.toPx())
-    val top = PillTop.toPx()
+    val top = LowerTierPillTop.toPx()
     val radius = CornerRadius(x = pillHeight / 2f)
     drawRoundRect(
         color = bg,

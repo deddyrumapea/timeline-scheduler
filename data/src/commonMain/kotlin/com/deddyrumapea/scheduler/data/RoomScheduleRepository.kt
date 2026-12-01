@@ -15,7 +15,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/** The first launch (no settings row yet) gets the sample schedule and saves it straight away. */
 class RoomScheduleRepository(
     database: SchedulerDatabase,
     private val clock: Clock,
@@ -23,28 +22,32 @@ class RoomScheduleRepository(
 ) : ScheduleRepository {
     private val dao: ScheduleDao = database.scheduleDao()
 
-    override suspend fun load(): Schedule {
-        val settings = dao.settings() ?: return firstLaunchSchedule().also { save(schedule = it) }
+    override suspend fun loadOrSeed(): Schedule {
+        val settings = dao.settingsIfSavedBefore() ?: return seedFirstLaunchSchedule()
         return Schedule(
-            tasks = dao.tasks().map { it.toTask() },
-            config = settings.toConfig(),
+            tasks = dao.tasksInRowOrder().map { it.toTask() },
+            config = settings.toClampedConfig(),
         )
     }
 
     override suspend fun save(schedule: Schedule) {
-        dao.replace(
-            tasks = schedule.tasks.mapIndexed { position, task -> task.toEntity(position = position) },
+        dao.replaceEverything(
+            tasks = schedule.tasks.mapIndexed { row, task -> task.toEntity(row = row) },
             settings = schedule.config.toEntity(),
         )
     }
 
-    private fun firstLaunchSchedule() = Schedule(
-        tasks = SampleData.tasks(
-            now = clock.now(),
-            zone = timeZone,
-        ),
-        config = TimelineConfig.Default,
-    )
+    private suspend fun seedFirstLaunchSchedule(): Schedule {
+        val sampleSchedule = Schedule(
+            tasks = FirstLaunchSampleData.tasksSurroundingNow(
+                now = clock.now(),
+                zone = timeZone,
+            ),
+            config = TimelineConfig.Default,
+        )
+        save(schedule = sampleSchedule)
+        return sampleSchedule
+    }
 }
 
 private fun TaskEntity.toTask() = Task(
@@ -55,17 +58,16 @@ private fun TaskEntity.toTask() = Task(
     hue = TaskHue.entries.firstOrNull { it.name == hue } ?: TaskHue.Indigo,
 )
 
-private fun Task.toEntity(position: Int) = TaskEntity(
+private fun Task.toEntity(row: Int) = TaskEntity(
     id = id,
     title = title,
     startMillis = start.toEpochMilliseconds(),
     endMillis = end.toEpochMilliseconds(),
     hue = hue.name,
-    position = position,
+    position = row,
 )
 
-/** Goes through the config's own setters, so a stored value from an older build is clamped. */
-private fun SettingsEntity.toConfig(): TimelineConfig {
+private fun SettingsEntity.toClampedConfig(): TimelineConfig {
     val scale = TimeScale.entries.firstOrNull { it.name == timeScale } ?: TimeScale.Hour
     val storedSnap = snapMinutes?.minutes
     val snap = if (storedSnap in scale.snapOptions) storedSnap else scale.defaultSnap
@@ -76,7 +78,7 @@ private fun SettingsEntity.toConfig(): TimelineConfig {
 }
 
 private fun TimelineConfig.toEntity() = SettingsEntity(
-    id = SettingsEntity.SINGLE_ROW,
+    id = SettingsEntity.SINGLE_ROW_ID,
     timeScale = timeScale.name,
     unitWidthDp = unitWidthDp,
     snapMinutes = snap?.inWholeMinutes,

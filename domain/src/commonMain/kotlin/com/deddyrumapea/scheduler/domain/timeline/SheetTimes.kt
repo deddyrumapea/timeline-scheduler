@@ -1,6 +1,6 @@
 package com.deddyrumapea.scheduler.domain.timeline
 
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -15,78 +15,78 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/**
- * The math behind the sheet's Starts and Ends pickers. Changing the start moves the task (its
- * length stays), changing the end resizes it, the same as dragging the bar or its end grip.
- */
 object SheetTimes {
 
-    /** At a day or more, the date is the whole choice and the sheet shows no time wheel. */
-    fun hasTimeWheel(step: Duration?): Boolean = wheelStep(step = step) < 1.days
+    fun hasTimeWheel(step: Duration?): Boolean {
+        val dateAloneIsTheWholeChoice = wheelStep(step = step) >= OneDay
+        return !dateAloneIsTheWholeChoice
+    }
 
     fun wheelStep(step: Duration?): Duration = step ?: FreeWheelStep
 
-    /** From local midnight up to (not including) the next one. */
-    fun dayOptions(
+    fun wheelTimesOnDate(
         date: LocalDate,
         step: Duration,
         zone: TimeZone,
     ): List<Instant> {
         val midnight = date.atStartOfDayIn(timeZone = zone)
-        val nextMidnight = date.plus(period = DatePeriod(days = 1)).atStartOfDayIn(timeZone = zone)
+        val nextMidnightExclusive = date.plus(period = DatePeriod(days = 1)).atStartOfDayIn(timeZone = zone)
         return generateSequence(seed = midnight) { it + step }
-            .takeWhile { it < nextMidnight }
+            .takeWhile { it < nextMidnightExclusive }
             .toList()
     }
 
-    /** First and last calendar day the range touches. */
-    fun dates(
-        range: TimeRange,
+    fun calendarDaysTouched(
+        range: ScrollableTimeRange,
         zone: TimeZone,
     ): ClosedRange<LocalDate> {
-        val lastInstant = range.end - 1.milliseconds
-        return range.start.toLocalDateTime(timeZone = zone).date..lastInstant.toLocalDateTime(timeZone = zone).date
+        val firstDate = range.start.toLocalDateTime(timeZone = zone).date
+        val lastInstantInsideRange = range.end - 1.milliseconds
+        val lastDate = lastInstantInsideRange.toLocalDateTime(timeZone = zone).date
+        return firstDate..lastDate
     }
 
-    /** Keeps [time]'s local time of day. */
-    fun onDate(
+    fun keepingTimeOfDayOn(
         time: Instant,
         date: LocalDate,
         zone: TimeZone,
-    ): Instant =
-        LocalDateTime(
+    ): Instant {
+        val timeOfDayToKeep = time.toLocalDateTime(timeZone = zone).time
+        return LocalDateTime(
             date = date,
-            time = time.toLocalDateTime(timeZone = zone).time,
+            time = timeOfDayToKeep,
         ).toInstant(timeZone = zone)
+    }
 
-    fun withStart(
+    fun movedToStart(
         start: Instant,
         end: Instant,
         newStart: Instant,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): Pair<Instant, Instant> {
-        val length = end - start
-        val latestStart = maxOf(range.start, range.end - length)
+        val lockedLength = end - start
+        val latestStart = maxOf(range.start, range.end - lockedLength)
         val snappedStart = TimeMath.snap(
             time = newStart,
             step = step,
-            origin = range.start,
+            calendarAlignedOrigin = range.start,
         ).coerceIn(range.start, latestStart)
-        return snappedStart to snappedStart + length
+        return snappedStart to snappedStart + lockedLength
     }
 
-    fun withEnd(
+    fun resizedToEnd(
         start: Instant,
         newEnd: Instant,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): Instant =
         TimeMath.snap(
             time = newEnd,
             step = step,
-            origin = range.start,
+            calendarAlignedOrigin = range.start,
         ).coerceIn(start + TimeMath.minDuration(step = step), range.end)
 
+    private val OneDay: Duration = 1.days
     private val FreeWheelStep: Duration = 5.minutes
 }

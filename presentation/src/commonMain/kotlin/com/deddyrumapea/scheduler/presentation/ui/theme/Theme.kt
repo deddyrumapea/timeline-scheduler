@@ -2,6 +2,7 @@ package com.deddyrumapea.scheduler.presentation.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -30,7 +31,6 @@ import scheduler.presentation.generated.resources.jetbrainsmono_medium
 import scheduler.presentation.generated.resources.jetbrainsmono_semibold
 import scheduler.presentation.generated.resources.spacegrotesk_semibold
 
-/** Type roles from the design's Typography board. Every time and number is mono so digits never jitter. */
 @Immutable
 data class SchedulerType(
     val display: TextStyle,
@@ -208,14 +208,31 @@ object SchedulerTheme {
     val type: SchedulerType @Composable get() = LocalType.current
 }
 
-/** Material is only configured for the bits we borrow (sheet). */
 @Composable
 fun SchedulerTheme(
     dark: Boolean,
     content: @Composable () -> Unit,
 ) {
     val colors = if (dark) DarkColors else LightColors
-    val scheme = if (dark) {
+    CompositionLocalProvider(
+        LocalColors provides colors,
+        LocalType provides rememberSchedulerType(),
+    ) {
+        MaterialTheme(
+            colorScheme = materialSchemeForBorrowedBottomSheet(
+                colors = colors,
+                dark = dark,
+            ),
+            content = content,
+        )
+    }
+}
+
+private fun materialSchemeForBorrowedBottomSheet(
+    colors: SchedulerColors,
+    dark: Boolean,
+): ColorScheme =
+    if (dark) {
         darkColorScheme(
             primary = colors.accent,
             surface = colors.surface,
@@ -230,18 +247,7 @@ fun SchedulerTheme(
             onSurface = colors.ink,
         )
     }
-    CompositionLocalProvider(
-        LocalColors provides colors,
-        LocalType provides rememberSchedulerType(),
-    ) {
-        MaterialTheme(
-            colorScheme = scheme,
-            content = content,
-        )
-    }
-}
 
-/** The three elevations of the design. Kept as named steps so nothing invents a fourth. */
 enum class Elevation(val blur: Dp) {
     Low(blur = 1.5.dp),
     Floating(blur = 8.dp),

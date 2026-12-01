@@ -1,52 +1,45 @@
 package com.deddyrumapea.scheduler.domain.timeline
 
 import com.deddyrumapea.scheduler.domain.model.Task
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import kotlin.math.roundToLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/** Pure rules that decide where a bar lands: snapping, moving, resizing and drawing. */
 object TimeMath {
 
-    /** With snapping off, commits still land on a whole minute. */
-    val FreeStep: Duration = 1.minutes
+    val SnapOffCommitStep: Duration = 1.minutes
 
-    /**
-     * Measured from [origin], a local Monday midnight, so steps of a day or a week line up with
-     * calendar days and weeks.
-     */
     fun snap(
         time: Instant,
         step: Duration?,
-        origin: Instant,
+        calendarAlignedOrigin: Instant,
     ): Instant {
-        val stepMs = (step ?: FreeStep).inWholeMilliseconds.toDouble()
-        val rawMs = (time - origin).inWholeMilliseconds.toDouble()
+        val stepMs = (step ?: SnapOffCommitStep).inWholeMilliseconds.toDouble()
+        val rawMs = (time - calendarAlignedOrigin).inWholeMilliseconds.toDouble()
         val snappedMs = (rawMs / stepMs).roundToLong() * stepMs.toLong()
-        return origin + snappedMs.milliseconds
+        return calendarAlignedOrigin + snappedMs.milliseconds
     }
 
-    fun minDuration(step: Duration?): Duration = step ?: FreeStep
+    fun minDuration(step: Duration?): Duration = step ?: SnapOffCommitStep
 
-    /** The length is locked and only the start snaps. */
     fun move(
         task: Task,
         delta: Duration,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): Task {
-        val length = task.duration
-        val start = snap(
+        val lockedLength = task.duration
+        val snappedStart = snap(
             time = task.start + delta,
             step = step,
-            origin = range.start,
-        ).coerceIn(range.start, range.end - length)
+            calendarAlignedOrigin = range.start,
+        ).coerceIn(range.start, range.end - lockedLength)
         return task.copy(
-            start = start,
-            end = start + length,
+            start = snappedStart,
+            end = snappedStart + lockedLength,
         )
     }
 
@@ -59,13 +52,13 @@ object TimeMath {
         task: Task,
         delta: Duration,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): ResizeResult {
         val minEnd = task.start + minDuration(step = step)
         val snappedEnd = snap(
             time = task.end + delta,
             step = step,
-            origin = range.start,
+            calendarAlignedOrigin = range.start,
         )
         val end = maxOf(snappedEnd, minEnd).coerceAtMost(range.end)
         return ResizeResult(
@@ -78,13 +71,13 @@ object TimeMath {
         task: Task,
         delta: Duration,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): ResizeResult {
         val maxStart = task.end - minDuration(step = step)
         val snappedStart = snap(
             time = task.start + delta,
             step = step,
-            origin = range.start,
+            calendarAlignedOrigin = range.start,
         )
         val start = minOf(snappedStart, maxStart).coerceAtLeast(range.start)
         return ResizeResult(
@@ -93,26 +86,23 @@ object TimeMath {
         )
     }
 
-    /**
-     * [anchor] is where the long press landed, snapped. The far edge follows the finger in either
-     * direction.
-     */
     fun draw(
-        anchor: Instant,
+        snappedPressPoint: Instant,
         delta: Duration,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): Pair<Instant, Instant> {
-        val farEdge = snap(
-            time = anchor + delta,
+        val fingerEdge = snap(
+            time = snappedPressPoint + delta,
             step = step,
-            origin = range.start,
+            calendarAlignedOrigin = range.start,
         ).coerceIn(range.start, range.end)
-        val shortestEnd = anchor + minDuration(step = step)
-        return if (farEdge >= anchor) {
-            anchor to maxOf(farEdge, shortestEnd).coerceAtMost(range.end)
+        val shortestEnd = snappedPressPoint + minDuration(step = step)
+        val isDrawingForward = fingerEdge >= snappedPressPoint
+        return if (isDrawingForward) {
+            snappedPressPoint to maxOf(fingerEdge, shortestEnd).coerceAtMost(range.end)
         } else {
-            farEdge to anchor
+            fingerEdge to snappedPressPoint
         }
     }
 }

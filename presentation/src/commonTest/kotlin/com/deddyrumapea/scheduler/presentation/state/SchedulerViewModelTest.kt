@@ -35,43 +35,43 @@ class SchedulerViewModelTest {
         override fun now(): Instant = now
     }
 
-    /** Records saves, and fails to load when [schedule] is null. */
-    private class FakeRepository(var schedule: Schedule?) : ScheduleRepository {
+    private class RecordingRepository(var scheduleOrNullToFailLoad: Schedule?) : ScheduleRepository {
         val saved = mutableListOf<Schedule>()
-        override suspend fun load(): Schedule = schedule ?: error("disk on fire")
+        override suspend fun loadOrSeed(): Schedule = scheduleOrNullToFailLoad ?: error("disk on fire")
         override suspend fun save(schedule: Schedule) {
             saved += schedule
         }
     }
 
-    /** On the 15 minute grid, so the snapping rules leave untouched times alone. */
-    private val gridStart = Instant.parse(input = "2026-11-27T10:30:00Z")
+    private val quarterHourAlignedStart = Instant.parse(input = "2026-11-27T10:30:00Z")
     private val tasks = List(size = 8) { i ->
         Task(
             id = "t$i",
             title = "Task $i",
-            start = gridStart + (i * 30).minutes,
-            end = gridStart + (i * 30 + 60).minutes,
+            start = quarterHourAlignedStart + (i * 30).minutes,
+            end = quarterHourAlignedStart + (i * 30 + 60).minutes,
             hue = TaskHue.entries[i % 5],
         )
     }
-    private lateinit var repository: FakeRepository
+    private lateinit var repository: RecordingRepository
     private lateinit var dispatcher: TestDispatcher
 
-    /** 72 px per hour, the default zoom at density 1. */
-    private val pxPerMs = 72.0 / 3_600_000
+    private val defaultZoomPxPerMs = DefaultZoomPxPerHourAtDensityOne / MillisPerHour
 
-    // viewModelScope runs on Main. Unconfined runs the load at once, so each test starts loaded.
     @BeforeTest
     fun setUp() {
-        dispatcher = UnconfinedTestDispatcher()
-        Dispatchers.setMain(dispatcher = dispatcher)
-        repository = FakeRepository(
-            schedule = Schedule(
+        runViewModelScopeEagerlySoEachTestStartsLoaded()
+        repository = RecordingRepository(
+            scheduleOrNullToFailLoad = Schedule(
                 tasks = tasks,
                 config = TimelineConfig.Default,
             ),
         )
+    }
+
+    private fun runViewModelScopeEagerlySoEachTestStartsLoaded() {
+        dispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(dispatcher = dispatcher)
     }
 
     @AfterTest
@@ -86,7 +86,7 @@ class SchedulerViewModelTest {
     @Test
     fun loadsTheSavedScheduleAndSavesCommittedChanges() {
         val vm = vm()
-        assertTrue(vm.uiState.loaded)
+        assertTrue(vm.uiState.hasLoadedSchedule)
         assertEquals(
             expected = tasks,
             actual = vm.uiState.tasks,
@@ -106,10 +106,10 @@ class SchedulerViewModelTest {
 
     @Test
     fun aFailedLoadStartsEmptyVisiblyAndNeverSaves() {
-        repository.schedule = null
+        repository.scheduleOrNullToFailLoad = null
         val vm = vm()
-        assertTrue(vm.uiState.loaded)
-        assertTrue(vm.uiState.storageUnavailable)
+        assertTrue(vm.uiState.hasLoadedSchedule)
+        assertTrue(vm.uiState.runsInMemoryOnly)
         assertTrue(vm.uiState.tasks.isEmpty())
         vm.startCreate(around = now)
         vm.setTitle(title = "New")
@@ -123,7 +123,7 @@ class SchedulerViewModelTest {
         vm.startCreate(around = now)
         assertEquals(
             expected = tasks.size + 1,
-            actual = vm.uiState.visibleTasks.size,
+            actual = vm.uiState.tasksWithLiveDraft.size,
         )
         vm.cancelEditor()
         assertEquals(
@@ -173,7 +173,7 @@ class SchedulerViewModelTest {
         vm.setTitle(title = "Renamed")
         assertEquals(
             expected = "Renamed",
-            actual = vm.uiState.visibleTasks[0].title,
+            actual = vm.uiState.tasksWithLiveDraft[0].title,
         )
         assertEquals(
             expected = tasks[0].title,
@@ -182,7 +182,7 @@ class SchedulerViewModelTest {
         vm.cancelEditor()
         assertEquals(
             expected = tasks[0],
-            actual = vm.uiState.visibleTasks[0],
+            actual = vm.uiState.tasksWithLiveDraft[0],
         )
         assertEquals(
             expected = ScreenMode.Selected(taskId = tasks[0].id),
@@ -200,19 +200,19 @@ class SchedulerViewModelTest {
         )
         assertEquals(
             expected = tasks[4],
-            actual = vm.uiState.pendingUndo?.task,
+            actual = vm.uiState.undoableDeletion?.task,
         )
         vm.undoDelete()
         assertEquals(
             expected = tasks,
             actual = vm.uiState.tasks,
         )
-        assertNull(vm.uiState.pendingUndo)
+        assertNull(vm.uiState.undoableDeletion)
 
         vm.delete(id = tasks[1].id)
-        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = UndoMillis + 1L)
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = UndoWindowMillis + 1L)
         assertNull(
-            actual = vm.uiState.pendingUndo,
+            actual = vm.uiState.undoableDeletion,
             message = "the offer is withdrawn after the countdown",
         )
     }
@@ -247,7 +247,7 @@ class SchedulerViewModelTest {
             actual = vm.uiState.mode is ScreenMode.Editing,
             message = "undo doesn't close the sheet",
         )
-        val rows = vm.uiState.visibleTasks.map { it.id }
+        val rows = vm.uiState.tasksWithLiveDraft.map { it.id }
         assertEquals(
             expected = rows.indexOf(tasks[3].id) + 1,
             actual = rows.indexOf(vm.uiState.editor!!.draft.id),
@@ -260,7 +260,7 @@ class SchedulerViewModelTest {
         vm.select(id = tasks[4].id)
         vm.startCreate(around = now)
         vm.delete(id = tasks[0].id)
-        val rows = vm.uiState.visibleTasks.map { it.id }
+        val rows = vm.uiState.tasksWithLiveDraft.map { it.id }
         assertEquals(
             expected = rows.indexOf(tasks[4].id) + 1,
             actual = rows.indexOf(vm.uiState.editor!!.draft.id),
@@ -282,14 +282,14 @@ class SchedulerViewModelTest {
         )
         vm.dragBy(
             dxPx = 72f,
-            pxPerMs = pxPerMs,
+            pxPerMs = defaultZoomPxPerMs,
         )
         val session = vm.uiState.session!!
         assertEquals(
             expected = tasks[2].start + 1.hours,
             actual = session.preview.start,
         )
-        assertTrue(session.snapTicks > 0)
+        assertTrue(session.snapStepsCrossed > 0)
         assertEquals(
             expected = tasks[2],
             actual = vm.uiState.tasks[2],
@@ -328,7 +328,7 @@ class SchedulerViewModelTest {
         )
         vm.dragBy(
             dxPx = 200f,
-            pxPerMs = pxPerMs,
+            pxPerMs = defaultZoomPxPerMs,
         )
         vm.stepBack()
         assertEquals(
@@ -356,7 +356,7 @@ class SchedulerViewModelTest {
         )
         vm.dragBy(
             dxPx = 144f,
-            pxPerMs = pxPerMs,
+            pxPerMs = defaultZoomPxPerMs,
         )
         assertEquals(
             expected = DragOutcome.Drawn,
@@ -365,7 +365,7 @@ class SchedulerViewModelTest {
         val editor = vm.uiState.editor!!
         assertEquals(
             expected = 1,
-            actual = editor.index,
+            actual = editor.draftRow,
         )
         assertEquals(
             expected = 2.hours,
@@ -422,7 +422,7 @@ class SchedulerViewModelTest {
         val vm = vm()
         vm.nudge(
             id = tasks[0].id,
-            nudge = Nudge.Later,
+            nudge = AccessibilityNudge.Later,
         )
         assertEquals(
             expected = tasks[0].start + 15.minutes,
@@ -430,7 +430,7 @@ class SchedulerViewModelTest {
         )
         vm.nudge(
             id = tasks[0].id,
-            nudge = Nudge.Extend,
+            nudge = AccessibilityNudge.Extend,
         )
         assertEquals(
             expected = tasks[0].duration + 15.minutes,
@@ -443,20 +443,20 @@ class SchedulerViewModelTest {
         val vm = vm()
         vm.startCreate(around = now)
         assertTrue(
-            actual = vm.uiState.editor!!.compact,
+            actual = vm.uiState.editor!!.isSheetCompact,
             message = "a new task opens compact, before the keyboard arrives",
         )
         vm.onTitleFocusChanged(focused = false)
         assertTrue(
-            actual = vm.uiState.editor!!.compact,
+            actual = vm.uiState.editor!!.isSheetCompact,
             message = "the first-frame unfocused report is ignored",
         )
         vm.onTitleFocusChanged(focused = true)
         vm.onKeyboardChanged(up = true)
-        assertTrue(vm.uiState.editor!!.compact)
+        assertTrue(vm.uiState.editor!!.isSheetCompact)
         vm.onKeyboardChanged(up = false)
         assertFalse(
-            actual = vm.uiState.editor!!.compact,
+            actual = vm.uiState.editor!!.isSheetCompact,
             message = "the sheet expands once the keyboard has gone",
         )
         vm.togglePicker(target = PickerTarget.Start)
@@ -473,10 +473,10 @@ class SchedulerViewModelTest {
         vm.startEdit(id = tasks[0].id)
         vm.togglePicker(target = PickerTarget.Start)
         val picker = vm.uiState.picker!!
-        assertTrue(picker.withWheel)
+        assertTrue(picker.showsTimeWheel)
         assertEquals(
             expected = 96,
-            actual = picker.options.size,
+            actual = picker.validTimeOptions.size,
             message = "every quarter hour of the day",
         )
         vm.pickTime(time = tasks[0].start + 2.hours)
@@ -536,5 +536,10 @@ class SchedulerViewModelTest {
         assertTrue(vm.uiState.showSettings)
         vm.closeSettings()
         assertFalse(vm.uiState.showSettings)
+    }
+
+    private companion object {
+        const val DefaultZoomPxPerHourAtDensityOne = 72.0
+        const val MillisPerHour = 3_600_000
     }
 }

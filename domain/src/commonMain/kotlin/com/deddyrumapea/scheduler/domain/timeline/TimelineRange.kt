@@ -1,7 +1,7 @@
 package com.deddyrumapea.scheduler.domain.timeline
 
 import com.deddyrumapea.scheduler.domain.model.Task
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -12,34 +12,40 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 object TimelineRange {
-    private const val WeeksBack = 4
-    private const val WeeksAhead = 13
+    private const val UsualWeeksBack = 4
+    private const val UsualWeeksAhead = 13
     private val OneWeek = 7.days
 
-    /**
-     * Anchored on a local Monday midnight so day and week snapping line up with the calendar,
-     * and widened to whole weeks around any task outside the usual span.
-     */
     fun around(
         now: Instant,
         zone: TimeZone,
         tasks: List<Task>,
-    ): TimeRange {
-        val earliest = minOf(now - OneWeek * WeeksBack, tasks.minOfOrNull { it.start } ?: now)
-        val latest = maxOf(now + OneWeek * WeeksAhead, tasks.maxOfOrNull { it.end } ?: now)
-        val start = mondayOf(
-            time = earliest,
+    ): ScrollableTimeRange {
+        val earliestToShow = minOf(now - OneWeek * UsualWeeksBack, tasks.minOfOrNull { it.start } ?: now)
+        val latestToShow = maxOf(now + OneWeek * UsualWeeksAhead, tasks.maxOfOrNull { it.end } ?: now)
+        val calendarAlignedStart = mondayMidnightOf(
+            time = earliestToShow,
             zone = zone,
         )
-        var end = start + OneWeek
-        while (end < latest) end += OneWeek
-        return TimeRange(
-            start = start,
-            end = end,
+        return ScrollableTimeRange(
+            start = calendarAlignedStart,
+            end = wholeWeeksEndReaching(
+                weekAlignedStart = calendarAlignedStart,
+                latestToShow = latestToShow,
+            ),
         )
     }
 
-    private fun mondayOf(
+    private fun wholeWeeksEndReaching(
+        weekAlignedStart: Instant,
+        latestToShow: Instant,
+    ): Instant {
+        var end = weekAlignedStart + OneWeek
+        while (end < latestToShow) end += OneWeek
+        return end
+    }
+
+    private fun mondayMidnightOf(
         time: Instant,
         zone: TimeZone,
     ): Instant {

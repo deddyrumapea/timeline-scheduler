@@ -46,15 +46,15 @@ import kotlinx.datetime.plus
 
 private val CellHeight = 40.dp
 private const val DaysPerWeek = 7
-private val WeekdayInitials = listOf("M", "T", "W", "T", "F", "S", "S")
+private const val UnselectableDayAlpha = 0.35f
+private val MondayFirstWeekdayInitials = listOf("M", "T", "W", "T", "F", "S", "S")
 
-/** Monday first. Days outside [allowed] are faded and do nothing. */
 @Composable
 internal fun MonthCalendar(
     month: LocalDate,
     selected: LocalDate,
     today: LocalDate,
-    allowed: ClosedRange<LocalDate>,
+    selectableDates: ClosedRange<LocalDate>,
     canShowPrevious: Boolean,
     canShowNext: Boolean,
     onShowMonth: (by: Int) -> Unit,
@@ -98,7 +98,7 @@ internal fun MonthCalendar(
                 .fillMaxWidth()
                 .padding(bottom = 2.dp),
         ) {
-            WeekdayInitials.forEach {
+            MondayFirstWeekdayInitials.forEach {
                 BasicText(
                     text = it,
                     style = type.overline.copy(
@@ -127,7 +127,7 @@ internal fun MonthCalendar(
                 month = shownMonth,
                 selected = selected,
                 today = today,
-                allowed = allowed,
+                selectableDates = selectableDates,
                 onPick = onPick,
             )
         }
@@ -139,7 +139,7 @@ private fun MonthGrid(
     month: LocalDate,
     selected: LocalDate,
     today: LocalDate,
-    allowed: ClosedRange<LocalDate>,
+    selectableDates: ClosedRange<LocalDate>,
     onPick: (LocalDate) -> Unit,
 ) {
     val colors = SchedulerTheme.colors
@@ -160,7 +160,7 @@ private fun MonthGrid(
                     ) {
                         if (dayOfMonth in 1..daysInMonth) {
                             val date = month.plus(DatePeriod(days = dayOfMonth - 1))
-                            val enabled = date in allowed
+                            val isSelectable = date in selectableDates
                             val isSelected = date == selected
                             val isToday = date == today
                             Box(
@@ -189,7 +189,7 @@ private fun MonthGrid(
                                         },
                                     )
                                     .clickable(
-                                        enabled = enabled,
+                                        enabled = isSelectable,
                                         role = Role.Button,
                                     ) { onPick(date) }
                                     .semantics {
@@ -199,7 +199,7 @@ private fun MonthGrid(
                                         )
                                         this.selected = isSelected
                                     }
-                                    .alpha(alpha = if (enabled) 1f else 0.35f),
+                                    .alpha(alpha = if (isSelectable) 1f else UnselectableDayAlpha),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 BasicText(

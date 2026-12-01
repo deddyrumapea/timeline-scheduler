@@ -15,6 +15,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -114,7 +115,7 @@ private const val DismissFlingVelocity = 1500f
 class TaskSheetActions(
     val onTitle: (String) -> Unit,
     val onTitleFocus: (Boolean) -> Unit,
-    val onKeyboard: (Boolean) -> Unit,
+    val onKeyboardVisibilityChange: (Boolean) -> Unit,
     val onTogglePicker: (PickerTarget) -> Unit,
     val onToggleCalendar: () -> Unit,
     val onShowMonth: (by: Int) -> Unit,
@@ -126,15 +127,14 @@ class TaskSheetActions(
     val onDelete: () -> Unit,
 )
 
-/**
- * The one sheet for creating and editing a task. It has no scrim: the timeline above stays
- * readable, and every change previews live on the draft bar.
- */
+private val CollapseInstantlyWhileKeyboardRises = ExitTransition.None
+private val SnapStepTick = HapticFeedbackType.SegmentFrequentTick
+
 @Composable
 fun TaskSheet(
     editor: TaskEditor,
     picker: PickerUi?,
-    withWheel: Boolean,
+    showsTimeWheel: Boolean,
     today: LocalDate,
     zone: TimeZone,
     open: Boolean,
@@ -148,11 +148,10 @@ fun TaskSheet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val dragOffset = remember { Animatable(initialValue = 0f) }
-    // A swipe-down leaves the offset where the finger let go while the sheet slides out. Reopening
-    // before that exit finishes reuses this composable, so start each opening from rest.
-    LaunchedEffect(key1 = open) {
-        if (open) dragOffset.snapTo(targetValue = 0f)
-    }
+    StartEachOpeningFromRest(
+        open = open,
+        swipeDownOffset = dragOffset,
+    )
     val cancel by rememberUpdatedState(newValue = actions.onCancel)
 
     Column(
@@ -253,12 +252,10 @@ fun TaskSheet(
             onFocusChange = actions.onTitleFocus,
         )
 
-        // The view model decides when the sheet goes compact (TitleInput); this only reports the
-        // keyboard.
-        val keyboardUp = WindowInsets.ime.getBottom(density = density) > 0
-        val keyboard by rememberUpdatedState(newValue = actions.onKeyboard)
-        LaunchedEffect(key1 = keyboardUp) { keyboard(keyboardUp) }
-        val typing = editor.compact
+        val isKeyboardVisible = WindowInsets.ime.getBottom(density = density) > 0
+        val reportKeyboardVisibility by rememberUpdatedState(newValue = actions.onKeyboardVisibilityChange)
+        LaunchedEffect(key1 = isKeyboardVisible) { reportKeyboardVisibility(isKeyboardVisible) }
+        val typing = editor.isSheetCompact
         AnimatedVisibility(
             visible = typing,
             enter = fadeIn(),
@@ -271,12 +268,10 @@ fun TaskSheet(
             )
         }
 
-        // No exit animation: collapsing happens while the keyboard is rising, and a fading copy
-        // of the full content would show below the compact sheet for a few frames.
         AnimatedVisibility(
             visible = !typing,
             enter = expandVertically() + fadeIn(),
-            exit = ExitTransition.None,
+            exit = CollapseInstantlyWhileKeyboardRises,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(space = 16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
@@ -287,7 +282,7 @@ fun TaskSheet(
                         TimeChip(
                             label = "Starts",
                             time = draft.start,
-                            withTime = withWheel,
+                            withTime = showsTimeWheel,
                             today = today,
                             zone = zone,
                             open = editor.picker?.target == PickerTarget.Start,
@@ -307,7 +302,7 @@ fun TaskSheet(
                         TimeChip(
                             label = "Ends",
                             time = draft.end,
-                            withTime = withWheel,
+                            withTime = showsTimeWheel,
                             today = today,
                             zone = zone,
                             open = editor.picker?.target == PickerTarget.End,
@@ -323,7 +318,7 @@ fun TaskSheet(
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut(),
                     ) {
-                        rememberLastNonNull(value = picker)?.let {
+                        rememberUntilExitFinishes(value = picker)?.let {
                             TimePicker(
                                 picker = it,
                                 draftId = draft.id,
@@ -357,12 +352,12 @@ private fun CompactSummary(editor: TaskEditor, zone: TimeZone, onClick: () -> Un
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     val draft = editor.draft
-    val start = TimeFormat.clock(
+    val start = TimeFormat.sheetChipTime(
         time = draft.start,
         reference = editor.original?.start ?: draft.start,
         zone = zone,
     )
-    val end = TimeFormat.clock(
+    val end = TimeFormat.sheetChipTime(
         time = draft.end,
         reference = draft.start,
         zone = zone,
@@ -393,7 +388,7 @@ private fun CompactSummary(editor: TaskEditor, zone: TimeZone, onClick: () -> Un
             modifier = Modifier
                 .size(size = 14.dp)
                 .background(
-                    color = colors.hue(hue = draft.hue).solid,
+                    color = colors.hue(hue = draft.hue).liftedSolid,
                     shape = CircleShape,
                 ),
         )
@@ -422,7 +417,7 @@ private fun HuePicker(selected: TaskHue, onHue: (TaskHue) -> Unit) {
         ) {
             TaskHue.entries.forEach { hue ->
                 val isSelected = hue == selected
-                val solid = colors.hue(hue = hue).solid
+                val solid = colors.hue(hue = hue).liftedSolid
                 Box(
                     modifier = Modifier
                         .size(size = 44.dp)
@@ -608,7 +603,7 @@ private fun TimePicker(
     actions: TaskSheetActions,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
-        if (picker.withWheel) {
+        if (picker.showsTimeWheel) {
             DateToggle(
                 text = TimeFormat.relativeDate(
                     date = picker.date,
@@ -631,7 +626,7 @@ private fun TimePicker(
                     month = picker.month,
                     selected = picker.date,
                     today = today,
-                    allowed = picker.allowed,
+                    selectableDates = picker.allowed,
                     canShowPrevious = picker.canShowPreviousMonth,
                     canShowNext = picker.canShowNextMonth,
                     onShowMonth = actions.onShowMonth,
@@ -641,7 +636,7 @@ private fun TimePicker(
             } else {
                 key(draftId, picker.target, picker.date) {
                     TimeWheel(
-                        options = picker.options,
+                        options = picker.validTimeOptions,
                         selected = picker.value,
                         label = { TimeFormat.hhmm(t = it.toLocalDateTime(timeZone = zone)) },
                         onSelect = actions.onPickTime,
@@ -697,7 +692,6 @@ private fun DateToggle(text: String, open: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Each step that passes the middle row gives a light tick, like the timeline's snap steps. */
 @Composable
 private fun TimeWheel(
     options: List<Instant>,
@@ -716,7 +710,7 @@ private fun TimeWheel(
     val list = rememberLazyListState(initialFirstVisibleItemIndex = closestToSelected)
     val fling = rememberSnapFlingBehavior(lazyListState = list)
     val rowPx = with(LocalDensity.current) { WheelRow.toPx() }
-    val centered by remember(key1 = options) {
+    val centeredIndex by remember(key1 = options) {
         derivedStateOf {
             val pastHalfRow = list.firstVisibleItemScrollOffset > rowPx / 2
             val index = list.firstVisibleItemIndex + if (pastHalfRow) 1 else 0
@@ -727,8 +721,8 @@ private fun TimeWheel(
         key1 = list,
         key2 = options,
     ) {
-        snapshotFlow { centered }.distinctUntilChanged().drop(1).collect {
-            haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.SegmentFrequentTick)
+        snapshotFlow { centeredIndex }.distinctUntilChanged().drop(1).collect {
+            haptics.performHapticFeedback(hapticFeedbackType = SnapStepTick)
             select(options[it])
         }
     }
@@ -756,7 +750,7 @@ private fun TimeWheel(
                 .height(height = WheelRow * WheelVisibleRows),
         ) {
             items(count = options.size) { index ->
-                val isCentered = index == centered
+                val isCentered = index == centeredIndex
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -794,5 +788,15 @@ private fun DangerAction(text: String, onClick: () -> Unit) {
             text = text,
             style = SchedulerTheme.type.labelStrong.copy(color = colors.danger),
         )
+    }
+}
+
+@Composable
+private fun StartEachOpeningFromRest(
+    open: Boolean,
+    swipeDownOffset: Animatable<Float, AnimationVector1D>,
+) {
+    LaunchedEffect(key1 = open) {
+        if (open) swipeDownOffset.snapTo(targetValue = 0f)
     }
 }

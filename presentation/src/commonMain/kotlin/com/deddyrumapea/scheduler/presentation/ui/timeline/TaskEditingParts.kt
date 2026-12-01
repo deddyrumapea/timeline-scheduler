@@ -62,23 +62,17 @@ private val ScreenMargin = 8.dp
 private val ToolbarHeight = 44.dp
 private val ToolbarButtonShape = RoundedCornerShape(size = 10.dp)
 
-/**
- * Long press on empty grid, then drag, to draw a new task.
- *
- * Only reacts to an unconsumed down: bars consume theirs, so pressing a bar never starts a draw.
- * Before the long press fires it consumes nothing, so the scrollables can still take the gesture.
- */
-internal fun Modifier.drawToCreate(
+internal fun Modifier.longPressDragToDrawTask(
     onStart: (x: Float, y: Float) -> Unit,
     onDrag: (dx: Float) -> Unit,
     onEnd: () -> Unit,
     onCancel: () -> Unit,
 ): Modifier = pointerInput(key1 = Unit) {
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = true)
-        val press = awaitLongPressOrCancellation(pointerId = down.id) ?: return@awaitEachGesture
-        onStart(press.position.x, press.position.y)
-        val completed = drag(pointerId = press.id) { change ->
+        val downOnEmptyGrid = awaitFirstDown(requireUnconsumed = true)
+        val longPress = awaitLongPressOrCancellation(pointerId = downOnEmptyGrid.id) ?: return@awaitEachGesture
+        onStart(longPress.position.x, longPress.position.y)
+        val completed = drag(pointerId = longPress.id) { change ->
             onDrag(change.positionChange().x)
             change.consume()
         }
@@ -86,9 +80,8 @@ internal fun Modifier.drawToCreate(
     }
 }
 
-/** The bar being drawn, in the row under the finger, with its length above it. */
 @Composable
-internal fun DrawPreview(
+internal fun TaskBeingDrawnPreview(
     session: DragSession,
     state: TimelineState,
     rowHeight: Dp,
@@ -99,12 +92,12 @@ internal fun DrawPreview(
     val density = LocalDensity.current
     val preview = session.preview
     val gap = with(density) { BarGap.toPx() }
-    val left = state.timeToX(time = preview.start) + gap
+    val left = state.timeToContentX(time = preview.start) + gap
     val width = with(density) {
-        (state.timeToX(time = preview.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
+        (state.timeToContentX(time = preview.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
     }
     val barHeight = rowHeight - BarVerticalInset * 2
-    val top = with(density) { (rowHeight * session.row + BarVerticalInset).roundToPx() }
+    val top = with(density) { (rowHeight * session.drawRow + BarVerticalInset).roundToPx() }
     Box(
         modifier = Modifier
             .zIndex(zIndex = 2f)
@@ -150,7 +143,7 @@ internal fun DrawPreview(
                 ),
         )
     }
-    FloatingLabel(
+    InkBubbleOverBar(
         text = TimeFormat.duration(d = preview.duration),
         centerX = { left + with(density) { width.toPx() } / 2 - state.scrollX },
         viewportWidth = { state.viewportWidth },
@@ -159,9 +152,8 @@ internal fun DrawPreview(
     )
 }
 
-/** A dark bubble above a bar (or below it in the first row), clamped to the screen. */
 @Composable
-private fun FloatingLabel(
+private fun InkBubbleOverBar(
     text: String,
     centerX: () -> Float,
     viewportWidth: () -> Float,
@@ -175,7 +167,7 @@ private fun FloatingLabel(
         style = SchedulerTheme.type.value.copy(color = colors.surface),
         modifier = Modifier
             .zIndex(zIndex = 4f)
-            .placeAboveBar(
+            .placeCenteredAboveOrBelowBar(
                 centerX = centerX,
                 viewportWidth = viewportWidth,
                 barTop = barTop,
@@ -196,11 +188,7 @@ private fun FloatingLabel(
     )
 }
 
-/**
- * Places content centered on a bar, above it, or below when there is no room above.
- * Reads scroll in placement only, so it follows the bar without recomposing.
- */
-internal fun Modifier.placeAboveBar(
+internal fun Modifier.placeCenteredAboveOrBelowBar(
     centerX: () -> Float,
     viewportWidth: () -> Float,
     barTop: Int,
@@ -215,8 +203,10 @@ internal fun Modifier.placeAboveBar(
             val margin = ScreenMargin.roundToPx()
             val maxX = (viewportWidth() - placeable.width - margin).roundToInt().coerceAtLeast(margin)
             val x = (centerX() - placeable.width / 2f).roundToInt().coerceIn(margin, maxX)
-            val above = barTop - FloatingGap.roundToPx() - placeable.height
-            val y = if (above >= 0) above else barTop + barHeightPx + FloatingGap.roundToPx()
+            val topWhenAbove = barTop - FloatingGap.roundToPx() - placeable.height
+            val fitsAboveBar = topWhenAbove >= 0
+            val topWhenBelow = barTop + barHeightPx + FloatingGap.roundToPx()
+            val y = if (fitsAboveBar) topWhenAbove else topWhenBelow
             placeable.place(
                 x = x,
                 y = y,
@@ -224,10 +214,6 @@ internal fun Modifier.placeAboveBar(
         }
     }
 
-/**
- * Edit, Duplicate, Delete and a color dot, on the selected bar. Same ink surface as the drag
- * readout so it reads as part of the same family of things that float over a bar.
- */
 @Composable
 internal fun SelectionToolbar(
     hue: TaskHue,
@@ -246,7 +232,7 @@ internal fun SelectionToolbar(
     Row(
         modifier = Modifier
             .zIndex(zIndex = 5f)
-            .placeAboveBar(
+            .placeCenteredAboveOrBelowBar(
                 centerX = centerX,
                 viewportWidth = viewportWidth,
                 barTop = barTop,
@@ -324,7 +310,7 @@ internal fun SelectionToolbar(
                     )
                     .padding(all = 2.dp)
                     .background(
-                        color = colors.hue(hue = hue).solid,
+                        color = colors.hue(hue = hue).liftedSolid,
                         shape = CircleShape,
                     ),
             )
@@ -369,41 +355,38 @@ private fun ToolbarDivider() {
     )
 }
 
-/**
- * A deleted bar on its way out: shrinks to its center and fades in its old row, while the rows
- * below spring up to close the gap.
- */
 @Composable
-internal fun ExitingBar(
+internal fun ShrinkingDeletedBar(
     deleted: DeletedTask,
     state: TimelineState,
     rowHeight: Dp,
 ) {
     val density = LocalDensity.current
-    val progress = remember { Animatable(initialValue = 1f) }
+    val remainingFraction = remember { Animatable(initialValue = 1f) }
     LaunchedEffect(key1 = Unit) {
-        progress.animateTo(
+        remainingFraction.animateTo(
             targetValue = 0f,
             animationSpec = tween(durationMillis = 180),
         )
     }
-    val alpha by rememberUpdatedState(newValue = progress.value)
-    if (alpha <= 0f) return
+    val scaleAndAlpha by rememberUpdatedState(newValue = remainingFraction.value)
+    val hasFullyExited = scaleAndAlpha <= 0f
+    if (hasFullyExited) return
     val task = deleted.task
     val hue = SchedulerTheme.colors.hue(hue = task.hue)
     val gap = with(density) { BarGap.toPx() }
-    val left = state.timeToX(time = task.start) + gap
+    val left = state.timeToContentX(time = task.start) + gap
     val width = with(density) {
-        (state.timeToX(time = task.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
+        (state.timeToContentX(time = task.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
     }
-    val top = with(density) { (rowHeight * deleted.index + BarVerticalInset).roundToPx() }
+    val topInFormerRow = with(density) { (rowHeight * deleted.index + BarVerticalInset).roundToPx() }
     Box(
         modifier = Modifier
             .zIndex(zIndex = 1.5f)
             .offset {
                 IntOffset(
                     x = (left - state.scrollX).roundToInt(),
-                    y = top,
+                    y = topInFormerRow,
                 )
             }
             .wrapContentSize(
@@ -415,12 +398,12 @@ internal fun ExitingBar(
                 height = rowHeight - BarVerticalInset * 2,
             )
             .graphicsLayer {
-                scaleX = alpha
-                scaleY = alpha
-                this.alpha = alpha
+                scaleX = scaleAndAlpha
+                scaleY = scaleAndAlpha
+                alpha = scaleAndAlpha
             }
             .background(
-                color = hue.bg,
+                color = hue.restTint,
                 shape = RoundedCornerShape(size = 8.dp),
             ),
     )

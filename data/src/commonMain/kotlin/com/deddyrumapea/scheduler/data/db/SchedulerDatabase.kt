@@ -24,16 +24,12 @@ abstract class SchedulerDatabase : RoomDatabase() {
     }
 }
 
-// Room's compiler generates the actual implementations for each platform.
 @Suppress("KotlinNoActualForExpect")
 expect object SchedulerDatabaseConstructor : RoomDatabaseConstructor<SchedulerDatabase> {
     override fun initialize(): SchedulerDatabase
 }
 
-/**
- * Not named `build()`: Room's own member `build()` would win over an extension of that name, and
- * the driver and dispatcher here would silently never be set.
- */
+// Not named build(): Room's member build() would win and the driver would silently never be set.
 fun RoomDatabase.Builder<SchedulerDatabase>.buildWithBundledDriver(): SchedulerDatabase =
     setDriver(driver = BundledSQLiteDriver())
         .setQueryCoroutineContext(context = Dispatchers.IO)

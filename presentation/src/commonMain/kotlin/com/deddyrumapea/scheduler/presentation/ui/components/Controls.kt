@@ -1,8 +1,8 @@
 package com.deddyrumapea.scheduler.presentation.ui.components
 
 import androidx.compose.runtime.getValue
-import com.deddyrumapea.scheduler.presentation.state.UndoMillis
-import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
+import com.deddyrumapea.scheduler.presentation.state.UndoWindowMillis
+import com.deddyrumapea.scheduler.presentation.ui.rememberUntilExitFinishes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -405,7 +405,6 @@ fun NewTaskButton(
     }
 }
 
-/** One per surface. */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -474,7 +473,6 @@ fun Toast(
     }
 }
 
-/** Drawn by hand to match the design, with slider semantics so screen readers can still adjust it. */
 @Composable
 fun ZoomSlider(
     value: Float,
@@ -489,14 +487,12 @@ fun ZoomSlider(
     BoxWithConstraints(
         modifier = modifier
             .height(height = TouchTargetSize)
-            .semantics {
-                contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = value,
-                    range = range,
-                )
-                setProgress { onValueChange(it.coerceIn(range)); true }
-            }
+            .adjustableByScreenReadersAsSlider(
+                description = description,
+                value = value,
+                range = range,
+                onValueChange = onValueChange,
+            )
             .pointerInput(key1 = range) {
                 fun update(x: Float) {
                     val positionFraction = (x / size.width).coerceIn(0f, 1f)
@@ -555,7 +551,21 @@ fun ZoomSlider(
     }
 }
 
-/** Shown instead of a confirm dialog. Once the countdown ends the deletion is final. */
+private fun Modifier.adjustableByScreenReadersAsSlider(
+    description: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+): Modifier =
+    semantics {
+        contentDescription = description
+        progressBarRangeInfo = ProgressBarRangeInfo(
+            current = value,
+            range = range,
+        )
+        setProgress { onValueChange(it.coerceIn(range)); true }
+    }
+
 @Composable
 fun UndoBar(
     deleted: DeletedTask?,
@@ -564,16 +574,15 @@ fun UndoBar(
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val lastDeleted = rememberLastNonNull(value = deleted)
-    val remaining = remember { Animatable(initialValue = 1f) }
-    // Only the countdown line runs here. The view model owns the timer that withdraws the offer.
+    val lastDeleted = rememberUntilExitFinishes(value = deleted)
+    val countdownLineFraction = remember { Animatable(initialValue = 1f) }
     LaunchedEffect(key1 = deleted) {
         if (deleted == null) return@LaunchedEffect
-        remaining.snapTo(targetValue = 1f)
-        remaining.animateTo(
+        countdownLineFraction.snapTo(targetValue = 1f)
+        countdownLineFraction.animateTo(
             targetValue = 0f,
             animationSpec = tween(
-                durationMillis = UndoMillis,
+                durationMillis = UndoWindowMillis,
                 easing = LinearEasing,
             ),
         )
@@ -635,32 +644,42 @@ fun UndoBar(
                     )
                 }
             }
-            // Inset so it reads as a line inside the bar rather than a broken edge.
-            Box(
-                modifier = Modifier
-                    .align(alignment = Alignment.BottomStart)
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        bottom = 6.dp,
-                    )
-                    .fillMaxWidth()
-                    .height(height = UndoCountdownHeight)
-                    .background(
-                        color = colors.surface.copy(alpha = 0.16f),
-                        shape = CircleShape,
-                    ),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction = remaining.value)
-                        .height(height = UndoCountdownHeight)
-                        .background(
-                            color = colors.surface.copy(alpha = 0.6f),
-                            shape = CircleShape,
-                        ),
-                )
-            }
+            CountdownLineInsetInsideBar(
+                remainingFraction = countdownLineFraction.value,
+                modifier = Modifier.align(alignment = Alignment.BottomStart),
+            )
         }
+    }
+}
+
+@Composable
+private fun CountdownLineInsetInsideBar(
+    remainingFraction: Float,
+    modifier: Modifier,
+) {
+    val colors = SchedulerTheme.colors
+    Box(
+        modifier = modifier
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                bottom = 6.dp,
+            )
+            .fillMaxWidth()
+            .height(height = UndoCountdownHeight)
+            .background(
+                color = colors.surface.copy(alpha = 0.16f),
+                shape = CircleShape,
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction = remainingFraction)
+                .height(height = UndoCountdownHeight)
+                .background(
+                    color = colors.surface.copy(alpha = 0.6f),
+                    shape = CircleShape,
+                ),
+        )
     }
 }

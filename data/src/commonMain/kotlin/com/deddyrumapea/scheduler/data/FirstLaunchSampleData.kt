@@ -10,22 +10,17 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/** What the very first launch starts with. */
-internal object SampleData {
+internal object FirstLaunchSampleData {
 
-    private const val HoursBeforeCurrentHour = 2
+    private const val SampleDayStartsHoursBeforeCurrentHour = 2
 
-    /**
-     * The design's sample day is shifted to start shortly before the current hour, so the first
-     * launch always shows past, current and upcoming work no matter when the app is opened.
-     */
-    fun tasks(
+    fun tasksSurroundingNow(
         now: Instant,
         zone: TimeZone,
     ): List<Task> {
         val local = now.toLocalDateTime(timeZone = zone)
         val todayStart = local.date.atStartOfDayIn(timeZone = zone)
-        val sampleDayStart = todayStart + (local.hour - HoursBeforeCurrentHour).hours
+        val sampleDayStart = todayStart + (local.hour - SampleDayStartsHoursBeforeCurrentHour).hours
         fun sampleHour(hour: Double) = sampleDayStart + (hour * 60).toLong().minutes
         fun otherDay(
             dayOffset: Int,

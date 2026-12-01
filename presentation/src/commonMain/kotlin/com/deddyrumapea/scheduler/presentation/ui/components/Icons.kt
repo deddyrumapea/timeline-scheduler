@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 
 private val IconDefaultSize = 24.dp
 private const val IconViewportSize = 24f
+private val UntintedStrokeReplacedByStrokeIconTint = SolidColor(value = Color.Black)
 
 object Icons {
     val Sliders = strokeIcon(
@@ -67,7 +68,6 @@ object Icons {
         "M6 8h4M14 8h4",
     )
 
-    // Paths are drawn black on purpose: StrokeIcon tints them at draw time.
     private fun strokeIcon(
         strokeWidth: Float,
         vararg paths: String,
@@ -81,7 +81,7 @@ object Icons {
             paths.forEach {
                 addPath(
                     pathData = addPathNodes(pathStr = it),
-                    stroke = SolidColor(value = Color.Black),
+                    stroke = UntintedStrokeReplacedByStrokeIconTint,
                     strokeLineWidth = strokeWidth,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,

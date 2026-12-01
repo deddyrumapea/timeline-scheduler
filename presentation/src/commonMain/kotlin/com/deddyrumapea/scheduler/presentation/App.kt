@@ -10,7 +10,6 @@ import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 
-/** The platform passes in the [repository] it built from the data layer; this layer only knows the domain interface. */
 @Composable
 fun App(repository: ScheduleRepository) {
     SchedulerTheme(dark = isSystemInDarkTheme()) {

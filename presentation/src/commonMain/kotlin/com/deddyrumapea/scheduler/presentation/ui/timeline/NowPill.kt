@@ -2,7 +2,7 @@ package com.deddyrumapea.scheduler.presentation.ui.timeline
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
+import com.deddyrumapea.scheduler.presentation.ui.rememberUntilExitFinishes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -51,18 +51,17 @@ import kotlin.time.Instant
 enum class NowSide { OnScreen, Ahead, Behind }
 
 private val EdgeInset = 8.dp
-private val DockTarget = 104.dp
+private val DockedTouchTargetWidth = 104.dp
 private val ChevronSlotWidth = 17.dp
 private const val PressedScale = 0.96f
+private val OnLineTop = 27.dp
+private val DockedTop = 21.dp
+private val OnLineHeight = 20.dp
+private val DockedHeight = 28.dp
+private val DockedShadowElevation = 8.dp
+private val PillEndPadding = 7.dp
+private val PillChevronEndPadding = 10.dp
 
-/**
- * While the now line is on screen the pill rides it as a 20 dp label. When the line scrolls out,
- * the pill clamps to that edge, grows to 28 dp with a chevron and a shadow, and becomes the
- * button back to now, so the way back lives on the axis where time is.
- *
- * Position is computed in layout from [TimelineState.scrollX], so scrolling never recomposes it;
- * only crossing the edge (a [NowSide] change) does.
- */
 @Composable
 internal fun BoxScope.NowPill(
     state: TimelineState,
@@ -75,15 +74,15 @@ internal fun BoxScope.NowPill(
     val type = SchedulerTheme.type
     val haptics = LocalHapticFeedback.current
     val jump by rememberUpdatedState(newValue = onJumpToNow)
-    val label = TimeFormat.pillLabel(
+    val label = TimeFormat.timePillLabel(
         scale = state.scale,
         time = now(),
         zone = zone,
     )
 
-    val docked = side != NowSide.OnScreen
-    val dock by animateFloatAsState(
-        targetValue = if (docked) 1f else 0f,
+    val isDockedToEdge = side != NowSide.OnScreen
+    val dockFraction by animateFloatAsState(
+        targetValue = if (isDockedToEdge) 1f else 0f,
         animationSpec = tween(durationMillis = 180),
     )
     var pressed by remember { mutableStateOf(value = false) }
@@ -91,9 +90,8 @@ internal fun BoxScope.NowPill(
         targetValue = if (pressed) PressedScale else 1f,
         animationSpec = tween(durationMillis = 90),
     )
-    // Keep the chevron on the side it docked to while it folds away on the way back.
-    val lastDockedSide = rememberLastNonNull(value = side.takeIf { docked }) ?: NowSide.Ahead
-    val chevronFirst = lastDockedSide == NowSide.Behind
+    val sideToKeepChevronOnWhileUndocking = rememberUntilExitFinishes(value = side.takeIf { isDockedToEdge }) ?: NowSide.Ahead
+    val chevronFirst = sideToKeepChevronOnWhileUndocking == NowSide.Behind
 
     Row(
         modifier = Modifier
@@ -104,13 +102,13 @@ internal fun BoxScope.NowPill(
                     height = constraints.maxHeight,
                 ) {
                     val inset = EdgeInset.toPx()
-                    val center = state.timeToX(time = now()) - state.scrollX
+                    val center = state.timeToContentX(time = now()) - state.scrollX
                     val maxX = (constraints.maxWidth - placeable.width - inset).coerceAtLeast(inset)
                     val x = (center - placeable.width / 2f).coerceIn(inset, maxX)
                     val top = lerp(
-                        start = 27.dp,
-                        stop = 21.dp,
-                        fraction = dock,
+                        start = OnLineTop,
+                        stop = DockedTop,
+                        fraction = dockFraction,
                     ).toPx()
                     placeable.place(
                         x = x.roundToInt(),
@@ -125,8 +123,8 @@ internal fun BoxScope.NowPill(
             .shadow(
                 elevation = lerp(
                     start = 0.dp,
-                    stop = 8.dp,
-                    fraction = dock,
+                    stop = DockedShadowElevation,
+                    fraction = dockFraction,
                 ),
                 shape = CircleShape,
                 clip = false,
@@ -139,21 +137,21 @@ internal fun BoxScope.NowPill(
             )
             .height(
                 height = lerp(
-                    start = 20.dp,
-                    stop = 28.dp,
-                    fraction = dock,
+                    start = OnLineHeight,
+                    stop = DockedHeight,
+                    fraction = dockFraction,
                 ),
             )
             .padding(
                 start = lerp(
-                    start = 7.dp,
-                    stop = if (chevronFirst) 7.dp else 10.dp,
-                    fraction = dock,
+                    start = PillEndPadding,
+                    stop = if (chevronFirst) PillEndPadding else PillChevronEndPadding,
+                    fraction = dockFraction,
                 ),
                 end = lerp(
-                    start = 7.dp,
-                    stop = if (chevronFirst) 10.dp else 7.dp,
-                    fraction = dock,
+                    start = PillEndPadding,
+                    stop = if (chevronFirst) PillChevronEndPadding else PillEndPadding,
+                    fraction = dockFraction,
                 ),
             ),
         verticalAlignment = Alignment.CenterVertically,
@@ -161,7 +159,7 @@ internal fun BoxScope.NowPill(
         if (chevronFirst) {
             Chevron(
                 icon = Icons.ChevronLeft,
-                progress = dock,
+                progress = dockFraction,
                 tint = colors.onNow,
             )
         }
@@ -174,18 +172,18 @@ internal fun BoxScope.NowPill(
         if (!chevronFirst) {
             Chevron(
                 icon = Icons.ChevronRight,
-                progress = dock,
+                progress = dockFraction,
                 tint = colors.onNow,
             )
         }
     }
 
-    if (docked) {
-        // Touch target: the full header height, reaching to the screen edge.
+    if (isDockedToEdge) {
+        val dockedScreenEdge = if (side == NowSide.Behind) Alignment.CenterStart else Alignment.CenterEnd
         Box(
             modifier = Modifier
-                .align(alignment = if (side == NowSide.Behind) Alignment.CenterStart else Alignment.CenterEnd)
-                .width(width = DockTarget)
+                .align(alignment = dockedScreenEdge)
+                .width(width = DockedTouchTargetWidth)
                 .fillMaxHeight()
                 .pointerInput(key1 = Unit) {
                     detectTapGestures(
@@ -204,7 +202,7 @@ internal fun BoxScope.NowPill(
                     role = Role.Button
                     val distance = now() - state.timeAtViewport(viewportX = state.viewportWidth / 2f)
                     val direction = if (side == NowSide.Ahead) "ahead" else "back"
-                    contentDescription = "Jump to now, $label, about ${TimeFormat.approxDuration(d = distance)} $direction"
+                    contentDescription = "Jump to now, $label, about ${TimeFormat.spokenApproxDuration(d = distance)} $direction"
                     onClick { jump(); true }
                 },
         )

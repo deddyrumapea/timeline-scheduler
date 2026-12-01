@@ -5,8 +5,6 @@ import androidx.compose.ui.unit.dp
 import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 
-// The domain keeps sizes as plain dp numbers. These read them as Compose `Dp`.
-
 val TimelineConfig.unitWidth: Dp get() = unitWidthDp.dp
 val TimelineConfig.rowHeight: Dp get() = rowHeightDp.dp
 val TimeScale.defaultUnitWidth: Dp get() = defaultUnitWidthDp.dp

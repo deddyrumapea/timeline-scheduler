@@ -1,6 +1,6 @@
 package com.deddyrumapea.scheduler.domain.timeline
 
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
@@ -15,7 +15,7 @@ import kotlin.time.Instant
 class SheetTimesTest {
     private val zone = TimeZone.UTC
     private val mondayOrigin = Instant.parse(input = "2026-11-23T00:00:00Z")
-    private val range = TimeRange(
+    private val range = ScrollableTimeRange(
         start = mondayOrigin,
         end = mondayOrigin + 35.days,
     )
@@ -29,7 +29,7 @@ class SheetTimesTest {
 
     @Test
     fun dayOptionsCoverTheWholeDay() {
-        val options = SheetTimes.dayOptions(
+        val options = SheetTimes.wheelTimesOnDate(
             date = december15,
             step = 15.minutes,
             zone = zone,
@@ -57,7 +57,7 @@ class SheetTimesTest {
 
     @Test
     fun anotherDayKeepsTheTimeOfDay() {
-        val moved = SheetTimes.onDate(
+        val moved = SheetTimes.keepingTimeOfDayOn(
             time = at(iso = "2026-11-30T09:30:00Z"),
             date = december15,
             zone = zone,
@@ -70,7 +70,7 @@ class SheetTimesTest {
 
     @Test
     fun newStartKeepsLengthAndStaysInRange() {
-        val (start, end) = SheetTimes.withStart(
+        val (start, end) = SheetTimes.movedToStart(
             start = at(iso = "2026-11-30T09:00:00Z"),
             end = at(iso = "2026-11-30T11:00:00Z"),
             newStart = at(iso = "2026-12-15T14:07:00Z"),
@@ -86,7 +86,7 @@ class SheetTimesTest {
             actual = end - start,
         )
 
-        val (lateStart, lateEnd) = SheetTimes.withStart(
+        val (lateStart, lateEnd) = SheetTimes.movedToStart(
             start = start,
             end = end,
             newStart = range.end,
@@ -108,7 +108,7 @@ class SheetTimesTest {
         val start = at(iso = "2026-11-30T09:00:00Z")
         assertEquals(
             expected = start + 15.minutes,
-            actual = SheetTimes.withEnd(
+            actual = SheetTimes.resizedToEnd(
                 start = start,
                 newEnd = start - 1.hours,
                 step = 15.minutes,
@@ -117,7 +117,7 @@ class SheetTimesTest {
         )
         assertEquals(
             expected = at(iso = "2026-12-01T10:00:00Z"),
-            actual = SheetTimes.withEnd(
+            actual = SheetTimes.resizedToEnd(
                 start = start,
                 newEnd = at(iso = "2026-12-01T10:00:00Z"),
                 step = 15.minutes,

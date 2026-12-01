@@ -9,10 +9,10 @@ import androidx.room.Upsert
 @Dao
 interface ScheduleDao {
     @Query("SELECT * FROM tasks ORDER BY position")
-    suspend fun tasks(): List<TaskEntity>
+    suspend fun tasksInRowOrder(): List<TaskEntity>
 
     @Query("SELECT * FROM settings WHERE id = 0")
-    suspend fun settings(): SettingsEntity?
+    suspend fun settingsIfSavedBefore(): SettingsEntity?
 
     @Query("DELETE FROM tasks")
     suspend fun clearTasks()
@@ -23,9 +23,8 @@ interface ScheduleDao {
     @Upsert
     suspend fun upsertSettings(settings: SettingsEntity)
 
-    /** Rewrites everything in one transaction. A schedule is small, so this stays cheap. */
     @Transaction
-    suspend fun replace(
+    suspend fun replaceEverything(
         tasks: List<TaskEntity>,
         settings: SettingsEntity,
     ) {

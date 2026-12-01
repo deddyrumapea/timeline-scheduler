@@ -1,7 +1,7 @@
 package com.deddyrumapea.scheduler.presentation.state
 
 import com.deddyrumapea.scheduler.domain.model.Task
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import com.deddyrumapea.scheduler.domain.timeline.TimeMath
 import kotlin.math.roundToLong
 import kotlin.time.Duration
@@ -9,25 +9,16 @@ import kotlin.time.Duration.Companion.milliseconds
 
 enum class DragMode { Move, ResizeStart, ResizeEnd, Draw }
 
-/**
- * One in-flight move, resize or draw, replaced on every pointer move. The finger delta and the
- * auto-scroll delta are tracked apart: the finger delta says where the pointer is in the viewport
- * (for the edge zones), their sum says how far the bar has travelled in content space.
- */
 data class DragSession(
     val mode: DragMode,
     val original: Task,
     val downViewportX: Float,
-    /** For [DragMode.Draw]: the row the finger is drawing in. */
-    val row: Int,
+    val drawRow: Int,
     val fingerDx: Float,
     val autoScrollDx: Float,
-    /** What the bar, header pills and readout show. */
     val preview: Task,
-    /** For the minimum length toast. */
-    val hitMinimum: Boolean,
-    /** The UI ticks a haptic each time this goes up. */
-    val snapTicks: Int,
+    val isPinnedAtMinimumLength: Boolean,
+    val snapStepsCrossed: Int,
 ) {
     val pointerViewportX: Float get() = downViewportX + fingerDx
     val fingerMoved: Boolean get() = fingerDx != 0f
@@ -37,9 +28,10 @@ data class DragSession(
         autoScrollDx: Float,
         pxPerMs: Double,
         step: Duration?,
-        range: TimeRange,
+        range: ScrollableTimeRange,
     ): DragSession {
-        val delta: Duration = ((fingerDx + autoScrollDx) / pxPerMs).roundToLong().milliseconds
+        val contentSpaceDx = fingerDx + autoScrollDx
+        val delta: Duration = (contentSpaceDx / pxPerMs).roundToLong().milliseconds
         var pinnedAtMinimum = false
         val snapped = when (mode) {
             DragMode.Move -> TimeMath.move(
@@ -61,7 +53,7 @@ data class DragSession(
                 range = range,
             ).also { pinnedAtMinimum = it.hitMinimum }.task
             DragMode.Draw -> TimeMath.draw(
-                anchor = original.start,
+                snappedPressPoint = original.start,
                 delta = delta,
                 step = step,
                 range = range,
@@ -77,11 +69,10 @@ data class DragSession(
             fingerDx = fingerDx,
             autoScrollDx = autoScrollDx,
             preview = snapped,
-            hitMinimum = pinnedAtMinimum,
-            snapTicks = if (crossedSnapStep) snapTicks + 1 else snapTicks,
+            isPinnedAtMinimumLength = pinnedAtMinimum,
+            snapStepsCrossed = if (crossedSnapStep) snapStepsCrossed + 1 else snapStepsCrossed,
         )
     }
 }
 
-/** What a drag ended in, so the UI can pick the right haptic. */
 enum class DragOutcome { Committed, Unchanged, Drawn, None }

@@ -10,7 +10,6 @@ import com.deddyrumapea.scheduler.presentation.App
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 
-/** The composition root on Android. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()

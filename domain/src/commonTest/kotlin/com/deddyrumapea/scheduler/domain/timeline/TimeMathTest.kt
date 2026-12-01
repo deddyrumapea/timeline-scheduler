@@ -2,7 +2,7 @@ package com.deddyrumapea.scheduler.domain.timeline
 
 import com.deddyrumapea.scheduler.domain.model.Task
 import com.deddyrumapea.scheduler.domain.model.TaskHue
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import kotlin.test.Test
@@ -18,7 +18,7 @@ import kotlin.time.Instant
 class TimeMathTest {
 
     private val origin = Instant.parse(input = "2026-11-16T00:00:00Z")
-    private val range = TimeRange(
+    private val range = ScrollableTimeRange(
         start = origin,
         end = origin + 35.days,
     )
@@ -59,7 +59,7 @@ class TimeMathTest {
                     minute = 22,
                 ),
                 step = 15.minutes,
-                origin = origin,
+                calendarAlignedOrigin = origin,
             ),
         )
         assertEquals(
@@ -73,7 +73,7 @@ class TimeMathTest {
                     minute = 23,
                 ),
                 step = 15.minutes,
-                origin = origin,
+                calendarAlignedOrigin = origin,
             ),
         )
         assertEquals(
@@ -84,7 +84,7 @@ class TimeMathTest {
                     minute = 31,
                 ),
                 step = 1.hours,
-                origin = origin,
+                calendarAlignedOrigin = origin,
             ),
         )
     }
@@ -102,7 +102,7 @@ class TimeMathTest {
                     minute = 22,
                 ) + 20.seconds,
                 step = null,
-                origin = origin,
+                calendarAlignedOrigin = origin,
             ),
         )
     }
@@ -208,7 +208,7 @@ class TimeMathTest {
                 minute = 30,
             ),
             actual = TimeMath.draw(
-                anchor = anchor,
+                snappedPressPoint = anchor,
                 delta = 88.minutes,
                 step = 15.minutes,
                 range = range,
@@ -217,7 +217,7 @@ class TimeMathTest {
         assertEquals(
             expected = at(hour = 10) to at(hour = 11),
             actual = TimeMath.draw(
-                anchor = anchor,
+                snappedPressPoint = anchor,
                 delta = (-58).minutes,
                 step = 15.minutes,
                 range = range,
@@ -229,7 +229,7 @@ class TimeMathTest {
                 minute = 15,
             ),
             actual = TimeMath.draw(
-                anchor = anchor,
+                snappedPressPoint = anchor,
                 delta = 2.minutes,
                 step = 15.minutes,
                 range = range,

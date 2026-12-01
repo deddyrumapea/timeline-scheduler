@@ -44,12 +44,6 @@ private const val PressedScale = 0.98f
 private const val DimmedAlpha = 0.45f
 private const val PlaceholderAlpha = 0.6f
 
-/**
- * Pure visuals for one bar: no gestures. The parent sizes it to the bar's width and row.
- *
- * @param visibleLeft how many pixels of the bar's left part are scrolled off screen, read in
- * layout so the label can pin to the visible edge without recomposing on every scroll frame.
- */
 @Composable
 fun TaskBar(
     title: String,
@@ -60,7 +54,7 @@ fun TaskBar(
     activeEdge: DragMode?,
     showRange: Boolean,
     dimmed: Boolean,
-    visibleLeft: () -> Int,
+    barScrolledOffStartPx: () -> Int,
     modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
@@ -86,8 +80,8 @@ fun TaskBar(
     )
 
     Box(modifier = modifier.alpha(alpha = dimAlpha)) {
-        val bg = if (solid) hueColors.solid else hueColors.bg
-        val fg = if (solid) colors.onSolid else hueColors.fg
+        val bg = if (solid) hueColors.liftedSolid else hueColors.restTint
+        val fg = if (solid) colors.onSolid else hueColors.onRestTint
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -116,7 +110,7 @@ fun TaskBar(
                 .then(
                     other = if (state == BarState.Draft) {
                         Modifier.dashedBorder(
-                            color = hueColors.solid,
+                            color = hueColors.liftedSolid,
                             width = 1.5.dp,
                             radius = 8.dp,
                         )
@@ -128,7 +122,7 @@ fun TaskBar(
                     other = if (state == BarState.Pressed) {
                         Modifier.border(
                             width = 2.dp,
-                            color = hueColors.solid,
+                            color = hueColors.liftedSolid,
                             shape = BarShape,
                         )
                     } else {
@@ -141,7 +135,7 @@ fun TaskBar(
                     modifier = Modifier
                         .align(alignment = Alignment.CenterStart)
                         .padding(horizontal = if (showGrips) 18.dp else 10.dp)
-                        .pinToVisibleStart(visibleLeft = visibleLeft),
+                        .pinLabelToVisibleStart(scrolledOffStartPx = barScrolledOffStartPx),
                 ) {
                     BasicText(
                         text = displayTitle,
@@ -207,19 +201,15 @@ fun TaskBar(
     }
 }
 
-/**
- * While the bar's start is scrolled off, shifts the label to the visible edge and narrows it to
- * the visible part. Done in layout, so scrolling relayouts the label without recomposing the bar.
- */
-private fun Modifier.pinToVisibleStart(visibleLeft: () -> Int): Modifier =
+private fun Modifier.pinLabelToVisibleStart(scrolledOffStartPx: () -> Int): Modifier =
     layout { measurable, constraints ->
         val fullWidth = constraints.maxWidth
         val minVisibleWidth = minOf(fullWidth, MinVisibleLabelWidth.roundToPx())
-        val shift = visibleLeft().coerceIn(0, fullWidth - minVisibleWidth)
+        val shiftToVisibleStart = scrolledOffStartPx().coerceIn(0, fullWidth - minVisibleWidth)
         val placeable = measurable.measure(
             constraints = constraints.copy(
                 minWidth = 0,
-                maxWidth = fullWidth - shift,
+                maxWidth = fullWidth - shiftToVisibleStart,
             ),
         )
         layout(
@@ -227,7 +217,7 @@ private fun Modifier.pinToVisibleStart(visibleLeft: () -> Int): Modifier =
             height = placeable.height,
         ) {
             placeable.place(
-                x = shift,
+                x = shiftToVisibleStart,
                 y = 0,
             )
         }
@@ -257,13 +247,12 @@ private fun Grip(
     )
 }
 
-/** Dashed outline left at the origin while a bar is lifted. */
 @Composable
-fun GhostBar(
+fun LiftedBarOriginGhost(
     hue: TaskHue,
     modifier: Modifier,
 ) {
-    val solid = SchedulerTheme.colors.hue(hue = hue).solid
+    val solid = SchedulerTheme.colors.hue(hue = hue).liftedSolid
     Box(
         modifier = modifier
             .fillMaxHeight()

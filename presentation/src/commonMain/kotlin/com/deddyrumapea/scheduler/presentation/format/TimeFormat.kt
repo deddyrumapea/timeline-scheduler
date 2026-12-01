@@ -13,13 +13,13 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
-/** Every string the timeline shows for a time or a length. English only, like the design. */
 object TimeFormat {
 
     private const val MinutesPerHour = 60
     private const val MinutesPerDay = 24 * MinutesPerHour
     private const val DaysPerWeek = 7
     private const val ShortNameLength = 3
+    private const val HoursBeforeCountingInDays = 36
 
     fun hhmm(t: LocalDateTime): String = "${t.hour.twoDigits()}:${t.minute.twoDigits()}"
 
@@ -27,8 +27,7 @@ object TimeFormat {
 
     fun monthShort(month: Month): String = month.name.take(ShortNameLength).capitalized()
 
-    /** Header tick label: `08:00`, `Mon 23`, `23 Nov`. */
-    fun axisLabel(
+    fun axisTickLabel(
         scale: TimeScale,
         time: Instant,
         zone: TimeZone,
@@ -41,8 +40,7 @@ object TimeFormat {
         }
     }
 
-    /** Label for a time pill on the axis (now, or a dragged edge). */
-    fun pillLabel(
+    fun timePillLabel(
         scale: TimeScale,
         time: Instant,
         zone: TimeZone,
@@ -55,7 +53,6 @@ object TimeFormat {
         }
     }
 
-    /** `09:15 - 11:45` within a day, `Mon 09:15 - Tue 11:45` across days. */
     fun range(
         start: Instant,
         end: Instant,
@@ -70,8 +67,7 @@ object TimeFormat {
         }
     }
 
-    /** `11:00` on the same day as [reference], `Sat 11:00` on any other day. For the sheet's time chips. */
-    fun clock(
+    fun sheetChipTime(
         time: Instant,
         reference: Instant,
         zone: TimeZone,
@@ -81,7 +77,6 @@ object TimeFormat {
         return if (sameDay) hhmm(t = local) else dayAndTime(local = local)
     }
 
-    /** `Today`, `Tomorrow`, `Yesterday`, or `Fri 27 Nov` (with the year when it is not this year). */
     fun relativeDate(
         date: LocalDate,
         today: LocalDate,
@@ -89,17 +84,14 @@ object TimeFormat {
         0L -> "Today"
         1L -> "Tomorrow"
         -1L -> "Yesterday"
-        else -> overline(date = date) + if (date.year != today.year) " ${date.year}" else ""
+        else -> appBarOverline(date = date) + if (date.year != today.year) " ${date.year}" else ""
     }
 
-    /** `December 2026`, the calendar's header. */
     fun monthYear(date: LocalDate): String = date.month.name.capitalized() + " ${date.year}"
 
-    /** `Fri 27 Nov`, the app bar overline. */
-    fun overline(date: LocalDate): String =
+    fun appBarOverline(date: LocalDate): String =
         "${dayShort(day = date.dayOfWeek)} ${date.day} ${monthShort(month = date.month)}"
 
-    /** `2h 30m`, `45m`, `1d 6h`. Sign is dropped; see [signedDuration]. */
     fun duration(d: Duration): String {
         val totalMinutes = d.inWholeMinutes.absoluteValue
         val days = totalMinutes / MinutesPerDay
@@ -113,22 +105,20 @@ object TimeFormat {
         return if (parts.isEmpty()) "0m" else parts.joinToString(" ")
     }
 
-    /** `-1h 15m`, `+45m`, `0m`. */
     fun signedDuration(d: Duration): String = when {
         d.isNegative() -> "-${duration(d = d)}"
         d.inWholeMinutes == 0L -> "0m"
         else -> "+${duration(d = d)}"
     }
 
-    /** Spoken distance for the now button: `25 minutes`, `3 hours`, `4 days`. Sign is dropped. */
-    fun approxDuration(d: Duration): String {
+    fun spokenApproxDuration(d: Duration): String {
         val minutes = d.inWholeMinutes.absoluteValue
         return when {
             minutes < MinutesPerHour -> plural(
                 count = minutes.coerceAtLeast(1),
                 word = "minute",
             )
-            minutes < 36 * MinutesPerHour -> plural(
+            minutes < HoursBeforeCountingInDays * MinutesPerHour -> plural(
                 count = (minutes + MinutesPerHour / 2) / MinutesPerHour,
                 word = "hour",
             )
@@ -139,7 +129,6 @@ object TimeFormat {
         }
     }
 
-    /** Compact snap label for chips: `15m`, `1h`, `1d`, `1w`, `Off`. */
     fun snapChip(step: Duration?): String = when {
         step == null -> "Off"
         step.isWholeWeeks() -> "${step.inWholeDays / DaysPerWeek}w"
@@ -148,8 +137,7 @@ object TimeFormat {
         else -> "${step.inWholeMinutes}m"
     }
 
-    /** Long snap label for the toast: `15 min`, `1 h`, `1 day`, `1 week`. */
-    fun snapLong(step: Duration): String = when {
+    fun snapToastLabel(step: Duration): String = when {
         step.isWholeWeeks() -> plural(
             count = step.inWholeDays / DaysPerWeek,
             word = "week",

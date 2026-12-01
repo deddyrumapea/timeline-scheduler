@@ -55,21 +55,14 @@ fun Modifier.dashedBorder(
     )
 }
 
-/**
- * Two finger pinch, reported as a zoom factor and the focal x between the fingers.
- *
- * Listens in the Initial pass so it sees events before the bars and the scrollable, and only
- * consumes once a second finger is down. One finger gestures pass through untouched.
- */
 @Composable
 fun Modifier.pinchToZoom(
     enabled: Boolean,
-    onZoom: (zoom: Float, focalX: Float) -> Unit,
+    onZoom: (zoomFactor: Float, focalXBetweenFingers: Float) -> Unit,
 ): Modifier {
     val currentOnZoom by rememberUpdatedState(newValue = onZoom)
     val currentEnabled by rememberUpdatedState(newValue = enabled)
-    // Always installed, gated by state: dropping the modifier while a drag starts would change the
-    // ancestor's modifier chain mid-gesture and cancel the drag.
+    // Always installed and gated by state: changing the modifier chain mid-gesture cancels the drag.
     return pointerInput(key1 = Unit) {
         awaitEachGesture {
             awaitFirstDown(
@@ -78,7 +71,8 @@ fun Modifier.pinchToZoom(
             )
             do {
                 val event = awaitPointerEvent(pass = PointerEventPass.Initial)
-                if (currentEnabled && event.changes.count { it.pressed } >= PinchPointerCount) {
+                val isPinching = event.changes.count { it.pressed } >= PinchPointerCount
+                if (currentEnabled && isPinching) {
                     val zoom = event.calculateZoom()
                     if (zoom != 1f) {
                         currentOnZoom(

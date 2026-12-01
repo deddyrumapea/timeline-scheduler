@@ -1,7 +1,7 @@
 package com.deddyrumapea.scheduler.presentation.state
 
 import com.deddyrumapea.scheduler.domain.model.Task
-import com.deddyrumapea.scheduler.domain.model.TimeRange
+import com.deddyrumapea.scheduler.domain.model.ScrollableTimeRange
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import com.deddyrumapea.scheduler.domain.timeline.SheetTimes
 import com.deddyrumapea.scheduler.domain.timeline.TimeMath
@@ -13,23 +13,17 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
-/**
- * A task being created or edited in the sheet. The [draft] is shown live on the timeline, in
- * row [index].
- */
 data class TaskEditor(
     val draft: Task,
     val original: Task?,
-    val index: Int,
-    /** Null when both the Starts and Ends pickers are closed. */
+    val draftRow: Int,
     val picker: PickerState?,
     val title: TitleInput,
 ) {
     val isNew: Boolean get() = original == null
     val canSubmit: Boolean get() = draft.title.isNotBlank()
 
-    /** While typing, the sheet shrinks to the title and a one-line summary. */
-    val compact: Boolean get() = title.compact
+    val isSheetCompact: Boolean get() = title.keepsSheetCompact
 }
 
 enum class PickerTarget { Start, End }
@@ -40,41 +34,36 @@ data class PickerState(
     val month: LocalDate,
 )
 
-/**
- * The title field's phase, from focus and keyboard reports. A new task opens focused, so the
- * sheet is compact from its first frame instead of flashing the full layout until the keyboard
- * arrives. Once the keyboard has been up and goes away, the sheet expands again.
- */
 data class TitleInput(
     val focused: Boolean,
     val keyboardUp: Boolean,
-    val keyboardSeen: Boolean,
-    /** The field reports "unfocused" on its first frame, before focus lands. Ignore until real focus. */
-    val hadFocus: Boolean,
+    val keyboardShownSinceFocus: Boolean,
+    // The field reports "unfocused" on its first frame before focus lands, so the first unfocused report is ignored.
+    val hasHadFocus: Boolean,
 ) {
-    val compact: Boolean get() = keyboardUp || (focused && !keyboardSeen)
+    private val isAwaitingKeyboard: Boolean get() = focused && !keyboardShownSinceFocus
+
+    val keepsSheetCompact: Boolean get() = keyboardUp || isAwaitingKeyboard
 
     fun focusChanged(now: Boolean): TitleInput = when {
         now -> copy(
             focused = true,
-            hadFocus = true,
-            keyboardSeen = false,
+            hasHadFocus = true,
+            keyboardShownSinceFocus = false,
         )
-        hadFocus -> copy(focused = false)
+        hasHadFocus -> copy(focused = false)
         else -> this
     }
 
     fun keyboardChanged(up: Boolean): TitleInput = copy(
         keyboardUp = up,
-        keyboardSeen = keyboardSeen || up,
+        keyboardShownSinceFocus = keyboardShownSinceFocus || up,
     )
 }
 
-/** Everything the open picker shows, worked out from the editor and the timeline. */
 data class PickerUi(
     val target: PickerTarget,
-    /** False on a day or week grid: then the calendar is the whole picker. */
-    val withWheel: Boolean,
+    val showsTimeWheel: Boolean,
     val value: Instant,
     val date: LocalDate,
     val allowed: ClosedRange<LocalDate>,
@@ -82,8 +71,7 @@ data class PickerUi(
     val month: LocalDate,
     val canShowPreviousMonth: Boolean,
     val canShowNextMonth: Boolean,
-    /** Every valid time on [date] at the snap step. */
-    val options: List<Instant>,
+    val validTimeOptions: List<Instant>,
 )
 
 internal fun firstOfMonth(date: LocalDate): LocalDate = LocalDate(
@@ -97,10 +85,10 @@ internal fun TaskEditor.timeAt(target: PickerTarget): Instant =
 
 internal fun TaskEditor.allowedDates(
     target: PickerTarget,
-    range: TimeRange,
+    range: ScrollableTimeRange,
     zone: TimeZone,
 ): ClosedRange<LocalDate> {
-    val datesInRange = SheetTimes.dates(
+    val datesInRange = SheetTimes.calendarDaysTouched(
         range = range,
         zone = zone,
     )
@@ -114,7 +102,7 @@ internal fun TaskEditor.allowedDates(
 
 internal fun TaskEditor.pickerUi(
     config: TimelineConfig,
-    range: TimeRange,
+    range: ScrollableTimeRange,
     zone: TimeZone,
 ): PickerUi? {
     val openPicker = picker ?: return null
@@ -125,13 +113,13 @@ internal fun TaskEditor.pickerUi(
         range = range,
         zone = zone,
     )
-    val withWheel = SheetTimes.hasTimeWheel(step = config.snap)
+    val showsTimeWheel = SheetTimes.hasTimeWheel(step = config.snap)
     val length = draft.end - draft.start
     val minLength = TimeMath.minDuration(step = config.snap)
-    val options = if (!withWheel) {
+    val validTimesOnDate = if (!showsTimeWheel) {
         emptyList()
     } else {
-        SheetTimes.dayOptions(
+        SheetTimes.wheelTimesOnDate(
             date = date,
             step = SheetTimes.wheelStep(step = config.snap),
             zone = zone,
@@ -142,49 +130,68 @@ internal fun TaskEditor.pickerUi(
     }
     return PickerUi(
         target = openPicker.target,
-        withWheel = withWheel,
+        showsTimeWheel = showsTimeWheel,
         value = value,
         date = date,
         allowed = allowed,
-        calendarOpen = openPicker.calendarOpen || !withWheel,
+        calendarOpen = openPicker.calendarOpen || !showsTimeWheel,
         month = openPicker.month,
         canShowPreviousMonth = openPicker.month > firstOfMonth(date = allowed.start),
         canShowNextMonth = openPicker.month < firstOfMonth(date = allowed.endInclusive),
-        options = options,
+        validTimeOptions = validTimesOnDate,
     )
 }
 
-/** Moving the start moves the task (its length kept); moving the end resizes it. Snapped, in range. */
 internal fun TaskEditor.withPicked(
     time: Instant,
     target: PickerTarget,
     config: TimelineConfig,
-    range: TimeRange,
+    range: ScrollableTimeRange,
 ): TaskEditor {
     val picked = if (target == PickerTarget.End) {
-        draft.copy(
-            end = SheetTimes.withEnd(
-                start = draft.start,
-                newEnd = time,
-                step = config.snap,
-                range = range,
-            ),
+        draft.resizedToEndAt(
+            newEnd = time,
+            config = config,
+            range = range,
         )
     } else {
-        SheetTimes.withStart(
-            start = draft.start,
-            end = draft.end,
+        draft.movedKeepingLengthToStartAt(
             newStart = time,
-            step = config.snap,
+            config = config,
             range = range,
-        ).let { (start, end) ->
-            draft.copy(
-                start = start,
-                end = end,
-            )
-        }
+        )
     }
     return copy(draft = picked)
+}
+
+private fun Task.resizedToEndAt(
+    newEnd: Instant,
+    config: TimelineConfig,
+    range: ScrollableTimeRange,
+): Task = copy(
+    end = SheetTimes.resizedToEnd(
+        start = start,
+        newEnd = newEnd,
+        step = config.snap,
+        range = range,
+    ),
+)
+
+private fun Task.movedKeepingLengthToStartAt(
+    newStart: Instant,
+    config: TimelineConfig,
+    range: ScrollableTimeRange,
+): Task = SheetTimes.movedToStart(
+    start = start,
+    end = end,
+    newStart = newStart,
+    step = config.snap,
+    range = range,
+).let { (movedStart, movedEnd) ->
+    copy(
+        start = movedStart,
+        end = movedEnd,
+    )
 }
 
 internal fun PickerState.shiftedMonth(by: Int): PickerState = copy(

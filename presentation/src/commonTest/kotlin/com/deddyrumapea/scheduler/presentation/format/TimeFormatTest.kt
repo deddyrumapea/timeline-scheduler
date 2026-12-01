@@ -46,23 +46,23 @@ class TimeFormatTest {
     fun approxDurationForNowButton() {
         assertEquals(
             expected = "1 minute",
-            actual = TimeFormat.approxDuration(d = 10.seconds),
+            actual = TimeFormat.spokenApproxDuration(d = 10.seconds),
         )
         assertEquals(
             expected = "25 minutes",
-            actual = TimeFormat.approxDuration(d = (-25).minutes),
+            actual = TimeFormat.spokenApproxDuration(d = (-25).minutes),
         )
         assertEquals(
             expected = "3 hours",
-            actual = TimeFormat.approxDuration(d = 2.hours + 40.minutes),
+            actual = TimeFormat.spokenApproxDuration(d = 2.hours + 40.minutes),
         )
         assertEquals(
             expected = "1 hour",
-            actual = TimeFormat.approxDuration(d = 70.minutes),
+            actual = TimeFormat.spokenApproxDuration(d = 70.minutes),
         )
         assertEquals(
             expected = "4 days",
-            actual = TimeFormat.approxDuration(d = 4.days + 3.hours),
+            actual = TimeFormat.spokenApproxDuration(d = 4.days + 3.hours),
         )
     }
 
@@ -71,7 +71,7 @@ class TimeFormatTest {
         val zone = TimeZone.UTC
         assertEquals(
             expected = "11:00",
-            actual = TimeFormat.clock(
+            actual = TimeFormat.sheetChipTime(
                 time = at(hour = 11),
                 reference = at(hour = 9),
                 zone = zone,
@@ -79,7 +79,7 @@ class TimeFormatTest {
         )
         assertEquals(
             expected = "Sat 01:00",
-            actual = TimeFormat.clock(
+            actual = TimeFormat.sheetChipTime(
                 time = at(hour = 25),
                 reference = at(hour = 9),
                 zone = zone,
@@ -103,11 +103,11 @@ class TimeFormatTest {
         )
         assertEquals(
             expected = "15 min",
-            actual = TimeFormat.snapLong(step = 15.minutes),
+            actual = TimeFormat.snapToastLabel(step = 15.minutes),
         )
         assertEquals(
             expected = "1 day",
-            actual = TimeFormat.snapLong(step = 1.days),
+            actual = TimeFormat.snapToastLabel(step = 1.days),
         )
     }
 }
