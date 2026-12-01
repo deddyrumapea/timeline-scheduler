@@ -4,25 +4,19 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.Preview
-import com.deddyrumapea.scheduler.data.db.RoomSchedulerStore
+import com.deddyrumapea.scheduler.data.RoomScheduleRepository
 import com.deddyrumapea.scheduler.data.db.schedulerDatabase
+import com.deddyrumapea.scheduler.presentation.App
 
+/** The composition root on Android: builds the data layer's repository and starts the app with it. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        val store = RoomSchedulerStore(schedulerDatabase(this))
+        val repository = RoomScheduleRepository(schedulerDatabase(this))
         setContent {
-            App(store)
+            App(repository)
         }
     }
-}
-
-@Preview
-@Composable
-fun AppAndroidPreview() {
-    App()
 }

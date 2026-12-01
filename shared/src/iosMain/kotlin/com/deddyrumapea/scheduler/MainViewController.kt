@@ -1,9 +1,10 @@
 package com.deddyrumapea.scheduler
 
 import androidx.compose.ui.window.ComposeUIViewController
-import com.deddyrumapea.scheduler.data.db.RoomSchedulerStore
+import com.deddyrumapea.scheduler.data.RoomScheduleRepository
 import com.deddyrumapea.scheduler.data.db.schedulerDatabase
+import com.deddyrumapea.scheduler.presentation.App
 
-private val store by lazy { RoomSchedulerStore(schedulerDatabase()) }
+private val repository by lazy { RoomScheduleRepository(schedulerDatabase()) }
 
-fun MainViewController() = ComposeUIViewController { App(store) }
+fun MainViewController() = ComposeUIViewController { App(repository) }

@@ -1,12 +1,12 @@
 # Timeline Scheduler
 
-A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Multiplatform. The core view uses Compose foundation APIs only: layout, Canvas drawing and pointer input. It does not use a charting or Gantt library. The same UI runs on Android and iOS from `shared/commonMain`.
+A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Multiplatform. The core view uses Compose foundation APIs only: layout, Canvas drawing and pointer input. It does not use a charting or Gantt library. The same code runs on Android and iOS from the common source sets of three layer modules: `domain`, `data` and `presentation`.
 
 ## Running
 
 - Android: `./gradlew :androidApp:installDebug`, or use the IDE run configuration.
 - iOS: open `iosApp/iosApp.xcodeproj` in Xcode and run the `iosApp` scheme on a simulator.
-- Tests: `./gradlew :shared:testAndroidHostTest` (the common tests also run on iOS through `:shared:iosSimulatorArm64Test`).
+- Tests: `./gradlew :domain:testAndroidHostTest :presentation:testAndroidHostTest`.
 
 ## Using it
 
@@ -47,24 +47,35 @@ Everything configurable lives in one immutable value, `TimelineConfig`:
 
 ## Architecture
 
+Three layer modules, with the dependency rule `data -> domain <- presentation`:
+
 ```
-model/      Task, TimeRange, TimeScale, TimelineConfig (plain data)
-timeline/   TimeMath, SheetTimes, TimeFormat (pure functions, unit tested)
-data/       SampleData, SchedulerStore; data/db: Room database, DAO, RoomSchedulerStore
-state/      SchedulerViewModel (committed tasks, config, selection)
-ui/timeline TimelineState (viewport), DragController, Timeline, TimeAxisHeader, TaskBar
-ui/         SchedulerScreen, TaskSheet, MonthCalendar, SettingsSheet, components, theme
+domain/        Pure Kotlin. No Compose, no Room.
+  model/       Task, TimeRange, TimeScale, TimelineConfig (sizes as plain dp numbers)
+  timeline/    TimeMath, SheetTimes, TimelineRange (rules, unit tested)
+  repository/  ScheduleRepository interface, Schedule
+data/          Implements the domain's repository. Depends on domain only.
+  db/          Room database, entities, DAO (schema in data/schemas)
+               RoomScheduleRepository, SampleData (first-launch seed)
+presentation/  Compose UI and view model. Depends on domain only, never on data.
+  state/       SchedulerViewModel (talks to ScheduleRepository)
+  format/      TimeFormat (labels)
+  ui/          SchedulerScreen, TaskSheet, MonthCalendar, SettingsSheet, components, theme
+  ui/timeline  TimelineState, DragController, AxisMath, Timeline, TimeAxisHeader, TaskBar
+
+androidApp/    Composition root on Android: builds RoomScheduleRepository, calls App(repository)
+shared/        Composition root on iOS, and the "Shared" framework the Xcode project links
 ```
 
 The main choices, and why:
 
 - **The timeline owns its horizontal offset.** I did not use `horizontalScroll`. The content spans about four months (four weeks back to thirteen ahead, widened to cover any saved task), which is about 200,000 dp at the default hour zoom and 700,000 dp fully zoomed in. `TimelineState` holds one `scrollX`. The header Canvas, the grid and every bar read that single value, so they can't drift apart. It is only read inside layout and draw lambdas, so scrolling relayouts and redraws without recomposing. Owning the offset also keeps two features simple. Focal-point zoom keeps the time under your fingers in place by adjusting `scrollX` as the scale changes, and edge auto-scroll just calls `scrollBy`. Fling comes from `Modifier.scrollable` with a custom `ScrollableState`.
 - **Drawing and virtualization.** The axis and grid are drawn on Canvas, and only for the visible units. Bars are composed only when they fall within one viewport width of the screen. That window moves in viewport-sized chunks (`derivedStateOf`), so plain scrolling recomposes the bar list about once per screen width instead of every frame.
-- **Rules are pure.** Snapping (`round(raw / step) * step`, measured from a local Monday midnight so day and week steps line up with the calendar), moving, resizing with a minimum length, and tick density are all functions in `TimeMath` with unit tests. The UI only converts pixels to durations.
+- **Rules are pure.** Snapping (`round(raw / step) * step`, measured from a local Monday midnight so day and week steps line up with the calendar), and moving and resizing with a minimum length are functions in the domain's `TimeMath`, with unit tests. Tick density and visible units are pixel geometry, so they live in the presentation layer's `AxisMath`. The UI only converts pixels to durations.
 - **The editor is a draft in the view model.** `TaskEditor` holds the draft, the original (null for a new task) and its row. `visibleTasks` merges the draft into the list, so the timeline renders it like any other bar and the committed list only changes on Add or Save. Cancel is just dropping the editor.
 - **A drag is local; a drop is committed.** `DragController` holds the in-flight `DragSession`: the finger delta, the auto-scroll delta and the snapped preview. Header pills, guides, readout and toast all read that preview. Only the final task reaches the view model. Cancelling just discards the session, and the bar springs back because its animation target is the stored task again.
 - **View model state is snapshot state, not a StateFlow.** On drop, the new task is written and the session is cleared in the same frame. With a `StateFlow` collected by `collectAsState`, the bar could show its old position for one frame between those two writes, and the drop spring would twitch.
-- **Saved with Room.** `SchedulerDatabase` (Room KMP with the bundled SQLite driver, on Android and iOS) holds a `tasks` table, with a `position` column for row order, and a one-row `settings` table for scale, zoom, snap and row height. The view model reads it before the screen shows anything and writes the whole schedule back after each committed change, conflated so a burst of changes writes once. Drafts are not saved until Add or Save. The first launch, the one with no settings row, seeds the sample data.
+- **Saved with Room, behind a domain interface.** The presentation layer only sees `ScheduleRepository`. In the data layer, `SchedulerDatabase` (Room KMP with the bundled SQLite driver, on Android and iOS) holds a `tasks` table, with a `position` column for row order, and a one-row `settings` table for scale, zoom, snap and row height. The view model reads it before the screen shows anything and writes the whole schedule back after each committed change, conflated so a burst of changes writes once. Drafts are not saved until Add or Save. The first launch, the one with no settings row, gets the sample data from the repository. If loading fails, the app starts empty and does not save, so a bad read can't overwrite what is stored.
 - **System back steps out one layer at a time.** A drag in flight, then the task sheet (like Cancel), then the selection. Only with nothing open does back leave the app. This uses the multiplatform `NavigationBackHandler`.
 - **Bars animate in minutes, not pixels.** Each edge animates as minutes from the range start, with the design's snap spring (damping 0.8, stiffness 600). Zoom changes therefore never animate, and floats stay precise.
 
@@ -87,6 +98,6 @@ The main choices, and why:
 
 - One task per row. Rows are not reordered by dragging vertically.
 - The pickers stay inside the timeline's range (about four months around today).
-- There are no database migrations yet; the schema is version 1 and exported to `shared/schemas`.
+- There are no database migrations yet; the schema is version 1 and exported to `data/schemas`.
 - The grid assumes fixed-length hours and days. Across a DST change, labels show the real local time, but the grid does not stretch or shrink.
 - Motion does not yet respect the system "remove animations" setting.
