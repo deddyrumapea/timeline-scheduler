@@ -43,10 +43,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
@@ -54,28 +52,22 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
-import com.deddyrumapea.scheduler.domain.repository.Schedule
 import com.deddyrumapea.scheduler.domain.rules.TimeMath
 import com.deddyrumapea.scheduler.presentation.common.TimeFormat
 import com.deddyrumapea.scheduler.presentation.common.defaultUnitWidth
 import com.deddyrumapea.scheduler.presentation.common.rememberUntilExitFinishes
 import com.deddyrumapea.scheduler.presentation.common.rowHeight
 import com.deddyrumapea.scheduler.presentation.common.unitWidth
-import com.deddyrumapea.scheduler.presentation.designsystem.IconButton
-import com.deddyrumapea.scheduler.presentation.designsystem.Icons
 import com.deddyrumapea.scheduler.presentation.designsystem.NewTaskButton
 import com.deddyrumapea.scheduler.presentation.designsystem.SegmentedControl
 import com.deddyrumapea.scheduler.presentation.designsystem.SnapChip
-import com.deddyrumapea.scheduler.presentation.designsystem.TextAction
 import com.deddyrumapea.scheduler.presentation.designsystem.Toast
 import com.deddyrumapea.scheduler.presentation.designsystem.UndoBar
 import com.deddyrumapea.scheduler.presentation.designsystem.ZoomPill
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.settings.SettingsSheet
-import com.deddyrumapea.scheduler.presentation.tasksheet.TaskEditor
 import com.deddyrumapea.scheduler.presentation.tasksheet.TaskSheet
 import com.deddyrumapea.scheduler.presentation.tasksheet.TaskSheetActions
-import com.deddyrumapea.scheduler.presentation.timeline.DragMode
 import com.deddyrumapea.scheduler.presentation.timeline.DragSession
 import com.deddyrumapea.scheduler.presentation.timeline.TaskActions
 import com.deddyrumapea.scheduler.presentation.timeline.Timeline
@@ -512,8 +504,6 @@ private suspend fun awaitContentResize() {
     withFrameNanos { }
 }
 
-private fun isEditingExistingTask(editor: TaskEditor): Boolean = !editor.isNew
-
 private fun dragToastText(
     session: DragSession,
     snap: Duration?,
@@ -521,80 +511,4 @@ private fun dragToastText(
     session.isPinnedAtMinimumLength -> "Minimum length ${TimeFormat.snapToastLabel(step = TimeMath.minDuration(step = snap))}"
     snap == null -> "Snap off, free drag"
     else -> "Snapping to ${TimeFormat.snapToastLabel(step = snap)}"
-}
-
-@Composable
-private fun AppBar(
-    overline: String,
-    mode: ScreenMode,
-    onSettings: () -> Unit,
-    onCancel: () -> Unit,
-) {
-    val colors = SchedulerTheme.colors
-    val type = SchedulerTheme.type
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(
-                start = 20.dp,
-                end = 12.dp,
-                top = 24.dp,
-                bottom = 12.dp,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
-    ) {
-        Column(modifier = Modifier.weight(weight = 1f)) {
-            val (eyebrow, eyebrowColor) = when (mode) {
-                ScreenMode.Idle, is ScreenMode.Selected -> overline to colors.ink3
-                is ScreenMode.Dragging -> when (mode.session.mode) {
-                    DragMode.Move -> "Moving task"
-                    DragMode.ResizeStart -> "Resizing start"
-                    DragMode.ResizeEnd -> "Resizing end"
-                    DragMode.Draw -> "New task"
-                } to colors.accentInk
-                is ScreenMode.Editing -> (if (mode.editor.isNew) "New task" else "Editing task") to colors.accentInk
-            }
-            val title = when (mode) {
-                ScreenMode.Idle, is ScreenMode.Selected -> "Schedule"
-                is ScreenMode.Dragging -> if (mode.session.mode == DragMode.Draw) "Untitled" else mode.session.original.title
-                is ScreenMode.Editing -> mode.editor.draft.title.ifBlank { "Untitled" }
-            }
-            BasicText(
-                text = eyebrow.uppercase(),
-                style = type.overline.copy(color = eyebrowColor),
-            )
-            BasicText(
-                text = title,
-                style = type.display.copy(color = colors.ink),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(top = 2.dp)
-                    .semantics { heading() },
-            )
-        }
-        when (mode) {
-            ScreenMode.Idle, is ScreenMode.Selected -> IconButton(
-                icon = Icons.Sliders,
-                description = "Timeline settings",
-                onClick = onSettings,
-                modifier = Modifier,
-            )
-            is ScreenMode.Dragging -> TextAction(
-                text = "Cancel",
-                onClick = onCancel,
-                modifier = Modifier,
-                emphasis = false,
-            )
-            is ScreenMode.Editing -> if (isEditingExistingTask(editor = mode.editor)) {
-                TextAction(
-                    text = "Cancel",
-                    onClick = onCancel,
-                    modifier = Modifier,
-                    emphasis = false,
-                )
-            }
-        }
-    }
 }

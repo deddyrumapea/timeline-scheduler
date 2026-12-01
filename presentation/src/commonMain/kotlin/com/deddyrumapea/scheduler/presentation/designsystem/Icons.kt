@@ -1,22 +1,12 @@
 package com.deddyrumapea.scheduler.presentation.designsystem
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-private val IconDefaultSize = 24.dp
-private const val IconViewportSize = 24f
-private val UntintedStrokeReplacedByStrokeIconTint = SolidColor(value = Color.Black)
 
 object Icons {
     val Sliders = strokeIcon(
@@ -90,17 +80,6 @@ object Icons {
         }.build()
 }
 
-@Composable
-fun StrokeIcon(
-    icon: ImageVector,
-    tint: Color,
-    size: Dp,
-    modifier: Modifier,
-) {
-    Image(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = modifier.size(size = size),
-        colorFilter = ColorFilter.tint(color = tint),
-    )
-}
+private val IconDefaultSize = 24.dp
+private const val IconViewportSize = 24f
+private val UntintedStrokeReplacedByStrokeIconTint = SolidColor(value = Color.Black)

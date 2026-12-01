@@ -3,10 +3,6 @@ package com.deddyrumapea.scheduler.data.db
 import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
-import androidx.room.RoomDatabaseConstructor
-import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.IO
 
 @Database(
     entities = [
@@ -23,14 +19,3 @@ abstract class SchedulerDatabase : RoomDatabase() {
         const val FILE_NAME = "scheduler.db"
     }
 }
-
-@Suppress("KotlinNoActualForExpect")
-expect object SchedulerDatabaseConstructor : RoomDatabaseConstructor<SchedulerDatabase> {
-    override fun initialize(): SchedulerDatabase
-}
-
-// Not named build(): Room's member build() would win and the driver would silently never be set.
-fun RoomDatabase.Builder<SchedulerDatabase>.buildWithBundledDriver(): SchedulerDatabase =
-    setDriver(driver = BundledSQLiteDriver())
-        .setQueryCoroutineContext(context = Dispatchers.IO)
-        .build()

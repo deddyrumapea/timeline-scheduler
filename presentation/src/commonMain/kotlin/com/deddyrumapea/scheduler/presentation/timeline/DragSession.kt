@@ -7,8 +7,6 @@ import kotlin.math.roundToLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-enum class DragMode { Move, ResizeStart, ResizeEnd, Draw }
-
 data class DragSession(
     val mode: DragMode,
     val original: Task,
@@ -74,5 +72,3 @@ data class DragSession(
         )
     }
 }
-
-enum class DragOutcome { Committed, Unchanged, Drawn, None }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -29,8 +28,6 @@ import com.deddyrumapea.scheduler.domain.model.TaskHue
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.Elevation
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.elevation
-
-enum class BarState { Rest, Pressed, Selected, Moving, Resizing, Draft }
 
 private val BarShape = RoundedCornerShape(size = 8.dp)
 private val CompactWidth = 64.dp
@@ -242,24 +239,6 @@ private fun Grip(
             .background(
                 color = colors.onSolid,
                 shape = RoundedCornerShape(size = 2.dp),
-            ),
-    )
-}
-
-@Composable
-fun LiftedBarOriginGhost(
-    hue: TaskHue,
-    modifier: Modifier,
-) {
-    val solid = SchedulerTheme.colors.hue(hue = hue).liftedSolid
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .alpha(alpha = 0.6f)
-            .dashedBorder(
-                color = solid,
-                width = 1.5.dp,
-                radius = 8.dp,
             ),
     )
 }

@@ -44,12 +44,9 @@ import com.deddyrumapea.scheduler.presentation.common.rememberUntilExitFinishes
 import com.deddyrumapea.scheduler.presentation.designsystem.Icons
 import com.deddyrumapea.scheduler.presentation.designsystem.StrokeIcon
 import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
-import com.deddyrumapea.scheduler.presentation.designsystem.theme.elevation
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
-
-enum class NowSide { OnScreen, Ahead, Behind }
 
 private val EdgeInset = 8.dp
 private val DockedTouchTargetWidth = 104.dp
