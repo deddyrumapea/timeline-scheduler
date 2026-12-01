@@ -3,6 +3,8 @@ package com.deddyrumapea.scheduler.presentation.timeline
 import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -329,6 +331,7 @@ internal fun TimelineItem(
                                 )
                             }
                         }
+                        .claimsTouchDown()
                         .pointerInput(
                             key1 = task.id,
                             key2 = edge,
@@ -400,3 +403,9 @@ private fun minutesFromRangeStart(
     state: TimelineState,
     time: Instant,
 ): Float = ((time - state.range.start).inWholeMilliseconds / MillisPerMinute.toDouble()).toFloat()
+
+private fun Modifier.claimsTouchDown(): Modifier = pointerInput(key1 = Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false).consume()
+    }
+}

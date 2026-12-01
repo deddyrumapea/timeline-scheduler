@@ -6,12 +6,15 @@ A horizontally scrollable timeline (Gantt-style) scheduler built with Compose Mu
 
 - Android: `./gradlew :androidApp:installDebug`, or use the IDE run configuration.
 - iOS: open `iosApp/iosApp.xcodeproj` in Xcode and run the `iosApp` scheme on a simulator.
-- Tests: `./gradlew :domain:testAndroidHostTest :presentation:testAndroidHostTest`.
-- UI tests (one shared suite in `presentation/src/uiTest`, TC-01 to TC-24):
+- Unit tests on the JVM: `./gradlew :domain:testAndroidHostTest :presentation:testAndroidHostTest`.
+- Unit tests on iOS, including Room with a real database: `./gradlew :domain:iosSimulatorArm64Test :presentation:iosSimulatorArm64Test :data:iosSimulatorArm64Test`.
+- UI tests (one shared suite in `presentation/src/uiTest`, TC-01 to TC-26, run on both platforms):
   - Android emulator: `./gradlew :presentation:connectedAndroidDeviceTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, then `adb pull /sdcard/Android/data/com.deddyrumapea.scheduler.presentation.test/files/test-evidence/. docs/test-evidence/android/`.
   - iOS simulator: `./gradlew :presentation:iosSimulatorArm64Test`. Screenshots land in `presentation/build/test-evidence/ios`.
   - Persistence with the real Room database (TC-20, Android): `./gradlew :androidApp:connectedDebugAndroidTest -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true`, then pull `/sdcard/Android/data/com.deddyrumapea.scheduler/files/test-evidence/`.
-  - Evidence from the last run is in `docs/test-evidence`.
+  - Evidence from the last run is in `docs/test-evidence`, and demo GIFs are in `docs/gifs`.
+
+Last full run: 55 domain, 137 presentation and 14 data unit tests, plus the 26 UI test cases, all passing on the Android emulator and the iOS simulator.
 
 ## Using it
 
