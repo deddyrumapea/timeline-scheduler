@@ -14,45 +14,115 @@ import kotlin.time.Instant
 
 class SheetTimesTest {
     private val zone = TimeZone.UTC
-    private val origin = Instant.parse("2026-11-23T00:00:00Z") // a Monday
-    private val range = TimeRange(origin, origin + 35.days)
-    private fun at(s: String) = Instant.parse(s)
+    private val mondayOrigin = Instant.parse(input = "2026-11-23T00:00:00Z")
+    private val range = TimeRange(
+        start = mondayOrigin,
+        end = mondayOrigin + 35.days,
+    )
+    private val december15 = LocalDate(
+        year = 2026,
+        month = 12,
+        day = 15,
+    )
+
+    private fun at(iso: String) = Instant.parse(input = iso)
 
     @Test
     fun dayOptionsCoverTheWholeDay() {
-        val options = SheetTimes.dayOptions(LocalDate(2026, 12, 15), 15.minutes, zone)
-        assertEquals(96, options.size)
-        assertEquals(at("2026-12-15T00:00:00Z"), options.first())
-        assertEquals(at("2026-12-15T23:45:00Z"), options.last())
+        val options = SheetTimes.dayOptions(
+            date = december15,
+            step = 15.minutes,
+            zone = zone,
+        )
+        assertEquals(
+            expected = 96,
+            actual = options.size,
+        )
+        assertEquals(
+            expected = at(iso = "2026-12-15T00:00:00Z"),
+            actual = options.first(),
+        )
+        assertEquals(
+            expected = at(iso = "2026-12-15T23:45:00Z"),
+            actual = options.last(),
+        )
     }
 
     @Test
     fun wheelOnlyBelowADay() {
-        assertTrue(SheetTimes.hasTimeWheel(15.minutes))
-        assertTrue(SheetTimes.hasTimeWheel(null))
-        assertFalse(SheetTimes.hasTimeWheel(1.days))
+        assertTrue(actual = SheetTimes.hasTimeWheel(step = 15.minutes))
+        assertTrue(actual = SheetTimes.hasTimeWheel(step = null))
+        assertFalse(actual = SheetTimes.hasTimeWheel(step = 1.days))
     }
 
     @Test
     fun anotherDayKeepsTheTimeOfDay() {
-        val moved = SheetTimes.onDate(at("2026-11-30T09:30:00Z"), LocalDate(2026, 12, 15), zone)
-        assertEquals(at("2026-12-15T09:30:00Z"), moved)
+        val moved = SheetTimes.onDate(
+            time = at(iso = "2026-11-30T09:30:00Z"),
+            date = december15,
+            zone = zone,
+        )
+        assertEquals(
+            expected = at(iso = "2026-12-15T09:30:00Z"),
+            actual = moved,
+        )
     }
 
     @Test
     fun newStartKeepsLengthAndStaysInRange() {
-        val (s, e) = SheetTimes.withStart(at("2026-11-30T09:00:00Z"), at("2026-11-30T11:00:00Z"), at("2026-12-15T14:07:00Z"), 15.minutes, range)
-        assertEquals(at("2026-12-15T14:00:00Z"), s)
-        assertEquals(2.hours, e - s)
-        val (late, lateEnd) = SheetTimes.withStart(s, e, range.end, 15.minutes, range)
-        assertEquals(range.end, lateEnd)
-        assertEquals(range.end - 2.hours, late)
+        val (start, end) = SheetTimes.withStart(
+            start = at(iso = "2026-11-30T09:00:00Z"),
+            end = at(iso = "2026-11-30T11:00:00Z"),
+            newStart = at(iso = "2026-12-15T14:07:00Z"),
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = at(iso = "2026-12-15T14:00:00Z"),
+            actual = start,
+        )
+        assertEquals(
+            expected = 2.hours,
+            actual = end - start,
+        )
+
+        val (lateStart, lateEnd) = SheetTimes.withStart(
+            start = start,
+            end = end,
+            newStart = range.end,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = range.end,
+            actual = lateEnd,
+        )
+        assertEquals(
+            expected = range.end - 2.hours,
+            actual = lateStart,
+        )
     }
 
     @Test
     fun newEndRespectsTheMinimumLength() {
-        val start = at("2026-11-30T09:00:00Z")
-        assertEquals(start + 15.minutes, SheetTimes.withEnd(start, start - 1.hours, 15.minutes, range))
-        assertEquals(at("2026-12-01T10:00:00Z"), SheetTimes.withEnd(start, at("2026-12-01T10:00:00Z"), 15.minutes, range))
+        val start = at(iso = "2026-11-30T09:00:00Z")
+        assertEquals(
+            expected = start + 15.minutes,
+            actual = SheetTimes.withEnd(
+                start = start,
+                newEnd = start - 1.hours,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
+        assertEquals(
+            expected = at(iso = "2026-12-01T10:00:00Z"),
+            actual = SheetTimes.withEnd(
+                start = start,
+                newEnd = at(iso = "2026-12-01T10:00:00Z"),
+                step = 15.minutes,
+                range = range,
+            ),
+        )
     }
 }

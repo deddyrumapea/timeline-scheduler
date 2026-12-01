@@ -8,7 +8,13 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 
-@Database(entities = [TaskEntity::class, SettingsEntity::class], version = 1)
+@Database(
+    entities = [
+        TaskEntity::class,
+        SettingsEntity::class,
+    ],
+    version = 1,
+)
 @ConstructedBy(SchedulerDatabaseConstructor::class)
 abstract class SchedulerDatabase : RoomDatabase() {
     abstract fun scheduleDao(): ScheduleDao
@@ -25,12 +31,10 @@ expect object SchedulerDatabaseConstructor : RoomDatabaseConstructor<SchedulerDa
 }
 
 /**
- * Shared builder setup. The platforms only supply where the file lives.
- *
  * Not named `build()`: Room's own member `build()` would win over an extension of that name, and
  * the driver and dispatcher here would silently never be set.
  */
 fun RoomDatabase.Builder<SchedulerDatabase>.buildWithBundledDriver(): SchedulerDatabase =
-    setDriver(BundledSQLiteDriver())
-        .setQueryCoroutineContext(Dispatchers.IO)
+    setDriver(driver = BundledSQLiteDriver())
+        .setQueryCoroutineContext(context = Dispatchers.IO)
         .build()

@@ -8,16 +8,56 @@ class AxisMathTest {
 
     @Test
     fun tickDensityStepsWithZoom() {
-        assertEquals(1, AxisMath.labelStride(72f))
-        assertEquals(2, AxisMath.labelStride(40f))
-        assertEquals(4, AxisMath.minorSubdivisions(TimeScale.Hour, 72f))
-        assertEquals(2, AxisMath.minorSubdivisions(TimeScale.Hour, 30f))
-        assertEquals(1, AxisMath.minorSubdivisions(TimeScale.Week, 30f))
+        assertEquals(
+            expected = 1,
+            actual = AxisMath.labelStride(unitWidthDp = 72f),
+        )
+        assertEquals(
+            expected = 2,
+            actual = AxisMath.labelStride(unitWidthDp = 40f),
+        )
+        assertEquals(
+            expected = 4,
+            actual = AxisMath.minorSubdivisions(
+                scale = TimeScale.Hour,
+                unitWidthDp = 72f,
+            ),
+        )
+        assertEquals(
+            expected = 2,
+            actual = AxisMath.minorSubdivisions(
+                scale = TimeScale.Hour,
+                unitWidthDp = 30f,
+            ),
+        )
+        assertEquals(
+            expected = 1,
+            actual = AxisMath.minorSubdivisions(
+                scale = TimeScale.Week,
+                unitWidthDp = 30f,
+            ),
+        )
     }
 
     @Test
     fun visibleUnitsCoverViewport() {
-        assertEquals(2L..7L, AxisMath.visibleUnits(scrollX = 150f, viewportWidth = 390f, unitPx = 72f, unitCount = 840))
-        assertEquals(0L..1L, AxisMath.visibleUnits(scrollX = 0f, viewportWidth = 100f, unitPx = 72f, unitCount = 840))
+        assertEquals(
+            expected = 2L..7L,
+            actual = AxisMath.visibleUnits(
+                scrollX = 150f,
+                viewportWidth = 390f,
+                unitPx = 72f,
+                unitCount = 840,
+            ),
+        )
+        assertEquals(
+            expected = 0L..1L,
+            actual = AxisMath.visibleUnits(
+                scrollX = 0f,
+                viewportWidth = 100f,
+                unitPx = 72f,
+                unitCount = 840,
+            ),
+        )
     }
 }

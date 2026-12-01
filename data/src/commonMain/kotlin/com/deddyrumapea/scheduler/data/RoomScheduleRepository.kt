@@ -15,33 +15,43 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-/**
- * [ScheduleRepository] backed by Room. The first launch (no settings row yet) gets the sample
- * schedule, anchored around the current time, and saves it straight away.
- */
+/** The first launch (no settings row yet) gets the sample schedule and saves it straight away. */
 class RoomScheduleRepository(
     database: SchedulerDatabase,
-    private val clock: Clock = Clock.System,
-    private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    private val clock: Clock,
+    private val timeZone: TimeZone,
 ) : ScheduleRepository {
     private val dao: ScheduleDao = database.scheduleDao()
 
     override suspend fun load(): Schedule {
-        val settings = dao.settings()
-            ?: return Schedule(SampleData.tasks(clock.now(), timeZone), TimelineConfig()).also { save(it) }
-        return Schedule(dao.tasks().map { it.toTask() }, settings.toConfig())
+        val settings = dao.settings() ?: return firstLaunchSchedule().also { save(schedule = it) }
+        return Schedule(
+            tasks = dao.tasks().map { it.toTask() },
+            config = settings.toConfig(),
+        )
     }
 
     override suspend fun save(schedule: Schedule) {
-        dao.replace(schedule.tasks.mapIndexed { i, task -> task.toEntity(i) }, schedule.config.toEntity())
+        dao.replace(
+            tasks = schedule.tasks.mapIndexed { position, task -> task.toEntity(position = position) },
+            settings = schedule.config.toEntity(),
+        )
     }
+
+    private fun firstLaunchSchedule() = Schedule(
+        tasks = SampleData.tasks(
+            now = clock.now(),
+            zone = timeZone,
+        ),
+        config = TimelineConfig.Default,
+    )
 }
 
 private fun TaskEntity.toTask() = Task(
     id = id,
     title = title,
-    start = Instant.fromEpochMilliseconds(startMillis),
-    end = Instant.fromEpochMilliseconds(endMillis),
+    start = Instant.fromEpochMilliseconds(epochMilliseconds = startMillis),
+    end = Instant.fromEpochMilliseconds(epochMilliseconds = endMillis),
     hue = TaskHue.entries.firstOrNull { it.name == hue } ?: TaskHue.Indigo,
 )
 
@@ -57,14 +67,16 @@ private fun Task.toEntity(position: Int) = TaskEntity(
 /** Goes through the config's own setters, so a stored value from an older build is clamped. */
 private fun SettingsEntity.toConfig(): TimelineConfig {
     val scale = TimeScale.entries.firstOrNull { it.name == timeScale } ?: TimeScale.Hour
-    val snap = snapMinutes?.minutes
-    return TimelineConfig(timeScale = scale)
-        .withUnitWidth(unitWidthDp)
-        .withSnap(if (snap in scale.snapOptions) snap else scale.defaultSnap)
-        .withRowHeight(rowHeightDp)
+    val storedSnap = snapMinutes?.minutes
+    val snap = if (storedSnap in scale.snapOptions) storedSnap else scale.defaultSnap
+    return TimelineConfig.defaultFor(scale = scale)
+        .withUnitWidth(widthDp = unitWidthDp)
+        .withSnap(step = snap)
+        .withRowHeight(heightDp = rowHeightDp)
 }
 
 private fun TimelineConfig.toEntity() = SettingsEntity(
+    id = SettingsEntity.SINGLE_ROW,
     timeScale = timeScale.name,
     unitWidthDp = unitWidthDp,
     snapMinutes = snap?.inWholeMinutes,

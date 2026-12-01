@@ -17,74 +17,253 @@ import kotlin.time.Instant
 
 class TimeMathTest {
 
-    private val origin = Instant.parse("2026-11-16T00:00:00Z")
-    private val range = TimeRange(origin, origin + 35.days)
-    private fun at(h: Int, m: Int = 0) = origin + 11.days + h.hours + m.minutes
-    private val task = Task("t", "API contract", at(9, 15), at(11, 45), TaskHue.Teal)
+    private val origin = Instant.parse(input = "2026-11-16T00:00:00Z")
+    private val range = TimeRange(
+        start = origin,
+        end = origin + 35.days,
+    )
+    private val task = Task(
+        id = "t",
+        title = "API contract",
+        start = at(
+            hour = 9,
+            minute = 15,
+        ),
+        end = at(
+            hour = 11,
+            minute = 45,
+        ),
+        hue = TaskHue.Teal,
+    )
+
+    private fun at(
+        hour: Int,
+        minute: Int,
+    ) = origin + 11.days + hour.hours + minute.minutes
+
+    private fun at(hour: Int) = at(
+        hour = hour,
+        minute = 0,
+    )
 
     @Test
     fun snapRoundsToNearestStep() {
-        assertEquals(at(9, 15), TimeMath.snap(at(9, 22), 15.minutes, origin))
-        assertEquals(at(9, 30), TimeMath.snap(at(9, 23), 15.minutes, origin))
-        assertEquals(at(10), TimeMath.snap(at(9, 31), 1.hours, origin))
+        assertEquals(
+            expected = at(
+                hour = 9,
+                minute = 15,
+            ),
+            actual = TimeMath.snap(
+                time = at(
+                    hour = 9,
+                    minute = 22,
+                ),
+                step = 15.minutes,
+                origin = origin,
+            ),
+        )
+        assertEquals(
+            expected = at(
+                hour = 9,
+                minute = 30,
+            ),
+            actual = TimeMath.snap(
+                time = at(
+                    hour = 9,
+                    minute = 23,
+                ),
+                step = 15.minutes,
+                origin = origin,
+            ),
+        )
+        assertEquals(
+            expected = at(hour = 10),
+            actual = TimeMath.snap(
+                time = at(
+                    hour = 9,
+                    minute = 31,
+                ),
+                step = 1.hours,
+                origin = origin,
+            ),
+        )
     }
 
     @Test
     fun snapOffRoundsToMinute() {
-        assertEquals(at(9, 22), TimeMath.snap(at(9, 22) + 20.seconds, null, origin))
+        assertEquals(
+            expected = at(
+                hour = 9,
+                minute = 22,
+            ),
+            actual = TimeMath.snap(
+                time = at(
+                    hour = 9,
+                    minute = 22,
+                ) + 20.seconds,
+                step = null,
+                origin = origin,
+            ),
+        )
     }
 
     @Test
     fun moveKeepsDurationAndSnapsStart() {
-        val moved = TimeMath.move(task, (-1).hours - 13.minutes, 15.minutes, range)
-        assertEquals(at(8, 0), moved.start)
-        assertEquals(task.duration, moved.duration)
+        val moved = TimeMath.move(
+            task = task,
+            delta = (-1).hours - 13.minutes,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = at(
+                hour = 8,
+                minute = 0,
+            ),
+            actual = moved.start,
+        )
+        assertEquals(
+            expected = task.duration,
+            actual = moved.duration,
+        )
     }
 
     @Test
     fun moveStaysInsideRange() {
-        val moved = TimeMath.move(task, (-100).days, 15.minutes, range)
-        assertEquals(range.start, moved.start)
-        assertEquals(task.duration, moved.duration)
+        val moved = TimeMath.move(
+            task = task,
+            delta = (-100).days,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = range.start,
+            actual = moved.start,
+        )
+        assertEquals(
+            expected = task.duration,
+            actual = moved.duration,
+        )
     }
 
     @Test
     fun resizeEndGrowsAndSnaps() {
-        val r = TimeMath.resizeEnd(task, 47.minutes, 15.minutes, range)
-        assertEquals(at(12, 30), r.task.end)
-        assertEquals(task.start, r.task.start)
-        assertFalse(r.hitMinimum)
+        val resized = TimeMath.resizeEnd(
+            task = task,
+            delta = 47.minutes,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = at(
+                hour = 12,
+                minute = 30,
+            ),
+            actual = resized.task.end,
+        )
+        assertEquals(
+            expected = task.start,
+            actual = resized.task.start,
+        )
+        assertFalse(actual = resized.hitMinimum)
     }
 
     @Test
     fun resizeNeverShorterThanOneStep() {
-        val end = TimeMath.resizeEnd(task, (-5).hours, 15.minutes, range)
-        assertEquals(15.minutes, end.task.duration)
-        assertTrue(end.hitMinimum)
+        val endResized = TimeMath.resizeEnd(
+            task = task,
+            delta = (-5).hours,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = 15.minutes,
+            actual = endResized.task.duration,
+        )
+        assertTrue(actual = endResized.hitMinimum)
 
-        val start = TimeMath.resizeStart(task, 5.hours, 30.minutes, range)
-        assertEquals(30.minutes, start.task.duration)
-        assertEquals(task.end, start.task.end)
-        assertTrue(start.hitMinimum)
+        val startResized = TimeMath.resizeStart(
+            task = task,
+            delta = 5.hours,
+            step = 30.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = 30.minutes,
+            actual = startResized.task.duration,
+        )
+        assertEquals(
+            expected = task.end,
+            actual = startResized.task.end,
+        )
+        assertTrue(actual = startResized.hitMinimum)
     }
 
     @Test
     fun drawExtendsEitherWayAndKeepsOneStep() {
-        val anchor = at(11)
-        assertEquals(at(11) to at(12, 30), TimeMath.draw(anchor, 88.minutes, 15.minutes, range))
-        assertEquals(at(10) to at(11), TimeMath.draw(anchor, (-58).minutes, 15.minutes, range))
-        assertEquals(at(11) to at(11, 15), TimeMath.draw(anchor, 2.minutes, 15.minutes, range))
+        val anchor = at(hour = 11)
+        assertEquals(
+            expected = at(hour = 11) to at(
+                hour = 12,
+                minute = 30,
+            ),
+            actual = TimeMath.draw(
+                anchor = anchor,
+                delta = 88.minutes,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
+        assertEquals(
+            expected = at(hour = 10) to at(hour = 11),
+            actual = TimeMath.draw(
+                anchor = anchor,
+                delta = (-58).minutes,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
+        assertEquals(
+            expected = at(hour = 11) to at(
+                hour = 11,
+                minute = 15,
+            ),
+            actual = TimeMath.draw(
+                anchor = anchor,
+                delta = 2.minutes,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
     }
 
     @Test
     fun configRules() {
-        val config = TimelineConfig()
-        val day = config.withTimeScale(TimeScale.Day)
-        assertEquals(96f, day.unitWidthDp)
-        assertEquals(1.hours, day.snap)
-        assertEquals(240f, config.withUnitWidth(999f).unitWidthDp)
-        assertEquals(30.minutes, config.nextSnap())
-        assertEquals(5.minutes, config.withSnap(null).nextSnap())
-        assertEquals(200, config.withUnitWidth(144f).zoomPercent)
+        val config = TimelineConfig.Default
+        val day = config.withTimeScale(scale = TimeScale.Day)
+        assertEquals(
+            expected = 96f,
+            actual = day.unitWidthDp,
+        )
+        assertEquals(
+            expected = 1.hours,
+            actual = day.snap,
+        )
+        assertEquals(
+            expected = 240f,
+            actual = config.withUnitWidth(widthDp = 999f).unitWidthDp,
+        )
+        assertEquals(
+            expected = 30.minutes,
+            actual = config.nextSnap(),
+        )
+        assertEquals(
+            expected = 5.minutes,
+            actual = config.withSnap(step = null).nextSnap(),
+        )
+        assertEquals(
+            expected = 200,
+            actual = config.withUnitWidth(widthDp = 144f).zoomPercent,
+        )
     }
 }

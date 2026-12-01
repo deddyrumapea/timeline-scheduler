@@ -38,13 +38,24 @@ import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
-private enum class RowSize(val label: String, val height: Dp) {
-    Compact("Compact", TimelineConfig.RowHeightCompact),
-    Regular("Regular", TimelineConfig.RowHeightRegular),
-    Roomy("Roomy", TimelineConfig.RowHeightRoomy),
+private enum class RowSize(
+    val label: String,
+    val height: Dp,
+) {
+    Compact(
+        label = "Compact",
+        height = TimelineConfig.RowHeightCompact,
+    ),
+    Regular(
+        label = "Regular",
+        height = TimelineConfig.RowHeightRegular,
+    ),
+    Roomy(
+        label = "Roomy",
+        height = TimelineConfig.RowHeightRoomy,
+    ),
 }
 
-/** Every configurable parameter of the timeline in one sheet. Changes apply live. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
@@ -65,66 +76,105 @@ fun SettingsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = Radius.Xl, topEnd = Radius.Xl),
+        shape = RoundedCornerShape(
+            topStart = Radius.Xl,
+            topEnd = Radius.Xl,
+        ),
         containerColor = colors.surface,
         contentColor = colors.ink,
         scrimColor = colors.scrim,
         dragHandle = {
             Box(
-                Modifier
-                    .padding(top = 8.dp, bottom = 4.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .background(colors.line, RoundedCornerShape(2.dp)),
+                modifier = Modifier
+                    .padding(
+                        top = 8.dp,
+                        bottom = 4.dp,
+                    )
+                    .width(width = 36.dp)
+                    .height(height = 4.dp)
+                    .background(
+                        color = colors.line,
+                        shape = RoundedCornerShape(size = 2.dp),
+                    ),
             )
         },
     ) {
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(space = 20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
-                    "Timeline settings",
+                    text = "Timeline settings",
                     style = type.title.copy(color = colors.ink),
-                    modifier = Modifier.weight(1f).semantics { heading() },
+                    modifier = Modifier
+                        .weight(weight = 1f)
+                        .semantics { heading() },
                 )
-                TextAction("Reset", onReset, emphasis = true)
+                TextAction(
+                    text = "Reset",
+                    onClick = onReset,
+                    modifier = Modifier,
+                    emphasis = true,
+                )
             }
 
-            Section("Time scale") {
+            Section(
+                title = "Time scale",
+                value = null,
+            ) {
                 SegmentedControl(
                     options = TimeScale.entries,
                     selected = config.timeScale,
                     label = { it.label },
                     onSelect = onTimeScale,
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = true,
                 )
             }
 
-            Section("Zoom", value = "${config.unitWidth.value.toInt()} dp per $unitName") {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    StrokeIcon(Icons.Minus, colors.ink3, size = 18.dp)
+            Section(
+                title = "Zoom",
+                value = "${config.unitWidth.value.toInt()} dp per $unitName",
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+                ) {
+                    StrokeIcon(
+                        icon = Icons.Minus,
+                        tint = colors.ink3,
+                        size = 18.dp,
+                        modifier = Modifier,
+                    )
                     ZoomSlider(
                         value = config.unitWidth.value,
                         range = TimelineConfig.MinUnitWidth.value..TimelineConfig.MaxUnitWidth.value,
-                        onValueChange = { onUnitWidth(Dp(it)) },
+                        onValueChange = { onUnitWidth(Dp(value = it)) },
                         description = "Zoom, dp per $unitName",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(weight = 1f),
                     )
-                    StrokeIcon(Icons.Plus, colors.ink3, size = 18.dp)
+                    StrokeIcon(
+                        icon = Icons.Plus,
+                        tint = colors.ink3,
+                        size = 18.dp,
+                        modifier = Modifier,
+                    )
                 }
             }
 
-            Section("Snap interval") {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Section(
+                title = "Snap interval",
+                value = null,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(space = 8.dp)) {
                     config.timeScale.snapOptions.forEach { step ->
                         ChoiceChip(
-                            label = TimeFormat.snapChip(step),
+                            label = TimeFormat.snapChip(step = step),
                             selected = step == config.snap,
                             mono = step != null,
                             onClick = { onSnap(step) },
@@ -133,31 +183,48 @@ fun SettingsSheet(
                 }
             }
 
-            Section("Row height", value = "${config.rowHeight.value.toInt()} dp") {
+            Section(
+                title = "Row height",
+                value = "${config.rowHeight.value.toInt()} dp",
+            ) {
                 SegmentedControl(
                     options = RowSize.entries,
                     selected = RowSize.entries.minBy { (it.height - config.rowHeight).value.let { d -> d * d } },
                     label = { it.label },
                     onSelect = { onRowHeight(it.height) },
                     modifier = Modifier.fillMaxWidth(),
+                    enabled = true,
                 )
             }
 
-            PrimaryButton("Done", onClick = {
-                scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
-            })
+            PrimaryButton(
+                text = "Done",
+                onClick = {
+                    scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() }
+                },
+                modifier = Modifier,
+            )
         }
     }
 }
 
 @Composable
-private fun Section(title: String, value: String? = null, content: @Composable () -> Unit) {
+private fun Section(title: String, value: String?, content: @Composable () -> Unit) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(space = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText(title, style = type.section.copy(color = colors.ink2), modifier = Modifier.weight(1f))
-            if (value != null) BasicText(value, style = type.valueRegular.copy(color = colors.ink))
+            BasicText(
+                text = title,
+                style = type.section.copy(color = colors.ink2),
+                modifier = Modifier.weight(weight = 1f),
+            )
+            if (value != null) {
+                BasicText(
+                    text = value,
+                    style = type.valueRegular.copy(color = colors.ink),
+                )
+            }
         }
         content()
     }

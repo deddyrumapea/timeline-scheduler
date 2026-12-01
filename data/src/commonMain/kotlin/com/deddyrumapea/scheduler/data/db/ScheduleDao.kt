@@ -23,11 +23,14 @@ interface ScheduleDao {
     @Upsert
     suspend fun upsertSettings(settings: SettingsEntity)
 
-    /** Rewrites the whole schedule in one transaction. A schedule is small, so this stays cheap. */
+    /** Rewrites everything in one transaction. A schedule is small, so this stays cheap. */
     @Transaction
-    suspend fun replace(tasks: List<TaskEntity>, settings: SettingsEntity) {
+    suspend fun replace(
+        tasks: List<TaskEntity>,
+        settings: SettingsEntity,
+    ) {
         clearTasks()
-        insertTasks(tasks)
-        upsertSettings(settings)
+        insertTasks(tasks = tasks)
+        upsertSettings(settings = settings)
     }
 }

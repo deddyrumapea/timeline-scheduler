@@ -31,11 +31,18 @@ import com.deddyrumapea.scheduler.presentation.ui.theme.Elevation
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.ui.theme.elevation
 
-/** Visual state of a bar, one per state card on the Task bar board. */
 enum class BarState { Rest, Pressed, Selected, Moving, Resizing, Draft }
 
-private val BarShape = RoundedCornerShape(8.dp)
+private val BarShape = RoundedCornerShape(size = 8.dp)
 private val CompactWidth = 64.dp
+private val CompactLabelGap = 8.dp
+private val MinVisibleLabelWidth = 48.dp
+private val GripInset = 6.dp
+private const val UntitledPlaceholder = "Untitled"
+private const val MovingScale = 1.03f
+private const val PressedScale = 0.98f
+private const val DimmedAlpha = 0.45f
+private const val PlaceholderAlpha = 0.6f
 
 /**
  * Pure visuals for one bar: no gestures. The parent sizes it to the bar's width and row.
@@ -54,30 +61,35 @@ fun TaskBar(
     showRange: Boolean,
     dimmed: Boolean,
     visibleLeft: () -> Int,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val hueColors = colors.hue(hue)
+    val hueColors = colors.hue(hue = hue)
     val solid = state == BarState.Selected || state == BarState.Moving || state == BarState.Resizing
     val compact = width < CompactWidth
-    val grips = (state == BarState.Selected || state == BarState.Resizing) && !compact
+    val showGrips = (state == BarState.Selected || state == BarState.Resizing) && !compact
+    val isUntitled = title.isBlank()
+    val displayTitle = title.ifBlank { UntitledPlaceholder }
 
     val lift by animateFloatAsState(
         targetValue = when (state) {
-            BarState.Moving -> 1.03f
-            BarState.Pressed -> 0.98f
+            BarState.Moving -> MovingScale
+            BarState.Pressed -> PressedScale
             else -> 1f
         },
-        animationSpec = tween(if (state == BarState.Moving) 120 else 180),
+        animationSpec = tween(durationMillis = if (state == BarState.Moving) 120 else 180),
     )
-    val dimAlpha by animateFloatAsState(if (dimmed) 0.45f else 1f, tween(150))
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (dimmed) DimmedAlpha else 1f,
+        animationSpec = tween(durationMillis = 150),
+    )
 
-    Box(modifier.alpha(dimAlpha)) {
+    Box(modifier = modifier.alpha(alpha = dimAlpha)) {
         val bg = if (solid) hueColors.solid else hueColors.bg
         val fg = if (solid) colors.onSolid else hueColors.fg
         Box(
-            Modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
                     scaleX = lift
@@ -85,68 +97,148 @@ fun TaskBar(
                     translationY = if (state == BarState.Moving) -4.dp.toPx() else 0f
                 }
                 .then(
-                    when (state) {
-                        BarState.Moving -> Modifier.elevation(Elevation.Drag, BarShape)
-                        BarState.Selected, BarState.Resizing -> Modifier.elevation(Elevation.Floating, BarShape)
+                    other = when (state) {
+                        BarState.Moving -> Modifier.elevation(
+                            level = Elevation.Drag,
+                            shape = BarShape,
+                        )
+                        BarState.Selected, BarState.Resizing -> Modifier.elevation(
+                            level = Elevation.Floating,
+                            shape = BarShape,
+                        )
                         else -> Modifier
                     },
                 )
-                .background(bg, BarShape)
-                .then(if (state == BarState.Draft) Modifier.dashedBorder(hueColors.solid, 1.5.dp, 8.dp) else Modifier)
-                .then(if (state == BarState.Pressed) Modifier.border(2.dp, hueColors.solid, BarShape) else Modifier),
+                .background(
+                    color = bg,
+                    shape = BarShape,
+                )
+                .then(
+                    other = if (state == BarState.Draft) {
+                        Modifier.dashedBorder(
+                            color = hueColors.solid,
+                            width = 1.5.dp,
+                            radius = 8.dp,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    other = if (state == BarState.Pressed) {
+                        Modifier.border(
+                            width = 2.dp,
+                            color = hueColors.solid,
+                            shape = BarShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             if (!compact) {
-                val pad = if (grips) 18.dp else 10.dp
                 Column(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(horizontal = pad)
-                        // Clipped state: while the bar's start is scrolled off, the label shifts to the
-                        // visible edge and narrows to the visible part. Done in layout, so scrolling
-                        // relayouts this label without recomposing the bar.
-                        .layout { measurable, constraints ->
-                            val full = constraints.maxWidth
-                            val keep = minOf(full, 48.dp.roundToPx())
-                            val shift = visibleLeft().coerceIn(0, full - keep)
-                            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = full - shift))
-                            layout(full, placeable.height) { placeable.place(shift, 0) }
-                        },
+                    modifier = Modifier
+                        .align(alignment = Alignment.CenterStart)
+                        .padding(horizontal = if (showGrips) 18.dp else 10.dp)
+                        .pinToVisibleStart(visibleLeft = visibleLeft),
                 ) {
-                    // A draft without a title yet shows a placeholder, softer than a real title.
                     BasicText(
-                        title.ifBlank { "Untitled" },
-                        style = type.barTitle.copy(color = if (title.isBlank()) fg.copy(alpha = 0.6f) else fg),
+                        text = displayTitle,
+                        style = type.barTitle.copy(color = if (isUntitled) fg.copy(alpha = PlaceholderAlpha) else fg),
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (showRange) {
-                        BasicText(range, style = type.time.copy(color = fg), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                        BasicText(
+                            text = range,
+                            style = type.time.copy(color = fg),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
-            if (grips) {
-                Grip(Modifier.align(Alignment.CenterStart).padding(start = 6.dp), active = activeEdge == DragMode.ResizeStart, resizing = state == BarState.Resizing)
-                Grip(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp), active = activeEdge == DragMode.ResizeEnd, resizing = state == BarState.Resizing)
+            if (showGrips) {
+                Grip(
+                    modifier = Modifier
+                        .align(alignment = Alignment.CenterStart)
+                        .padding(start = GripInset),
+                    active = activeEdge == DragMode.ResizeStart,
+                    resizing = state == BarState.Resizing,
+                )
+                Grip(
+                    modifier = Modifier
+                        .align(alignment = Alignment.CenterEnd)
+                        .padding(end = GripInset),
+                    active = activeEdge == DragMode.ResizeEnd,
+                    resizing = state == BarState.Resizing,
+                )
             }
         }
         if (compact) {
-            // Compact state: too narrow for text, so the label sits 8 dp after the bar in ink colors.
             Column(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = width + 8.dp)
-                    .wrapContentWidth(Alignment.Start, unbounded = true),
+                modifier = Modifier
+                    .align(alignment = Alignment.CenterStart)
+                    .offset(x = width + CompactLabelGap)
+                    .wrapContentWidth(
+                        align = Alignment.Start,
+                        unbounded = true,
+                    ),
             ) {
-                BasicText(title.ifBlank { "Untitled" }, style = type.barTitle.copy(color = if (title.isBlank()) colors.ink3 else colors.ink), maxLines = 1, softWrap = false)
-                if (showRange) BasicText(range, style = type.time.copy(color = colors.ink3), maxLines = 1, softWrap = false)
+                BasicText(
+                    text = displayTitle,
+                    style = type.barTitle.copy(color = if (isUntitled) colors.ink3 else colors.ink),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (showRange) {
+                    BasicText(
+                        text = range,
+                        style = type.time.copy(color = colors.ink3),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * While the bar's start is scrolled off, shifts the label to the visible edge and narrows it to
+ * the visible part. Done in layout, so scrolling relayouts the label without recomposing the bar.
+ */
+private fun Modifier.pinToVisibleStart(visibleLeft: () -> Int): Modifier =
+    layout { measurable, constraints ->
+        val fullWidth = constraints.maxWidth
+        val minVisibleWidth = minOf(fullWidth, MinVisibleLabelWidth.roundToPx())
+        val shift = visibleLeft().coerceIn(0, fullWidth - minVisibleWidth)
+        val placeable = measurable.measure(
+            constraints = constraints.copy(
+                minWidth = 0,
+                maxWidth = fullWidth - shift,
+            ),
+        )
+        layout(
+            width = fullWidth,
+            height = placeable.height,
+        ) {
+            placeable.place(
+                x = shift,
+                y = 0,
+            )
+        }
+    }
+
 @Composable
-private fun Grip(modifier: Modifier, active: Boolean, resizing: Boolean) {
+private fun Grip(
+    modifier: Modifier,
+    active: Boolean,
+    resizing: Boolean,
+) {
     val colors = SchedulerTheme.colors
     val alpha = when {
         active -> 1f
@@ -154,17 +246,32 @@ private fun Grip(modifier: Modifier, active: Boolean, resizing: Boolean) {
         else -> 0.7f
     }
     Box(
-        modifier
-            .width(4.dp)
-            .height(18.dp)
-            .alpha(alpha)
-            .background(colors.onSolid, RoundedCornerShape(2.dp)),
+        modifier = modifier
+            .width(width = 4.dp)
+            .height(height = 18.dp)
+            .alpha(alpha = alpha)
+            .background(
+                color = colors.onSolid,
+                shape = RoundedCornerShape(size = 2.dp),
+            ),
     )
 }
 
 /** Dashed outline left at the origin while a bar is lifted. */
 @Composable
-fun GhostBar(hue: TaskHue, modifier: Modifier = Modifier) {
-    val solid = SchedulerTheme.colors.hue(hue).solid
-    Box(modifier.fillMaxHeight().alpha(0.6f).dashedBorder(solid, 1.5.dp, 8.dp))
+fun GhostBar(
+    hue: TaskHue,
+    modifier: Modifier,
+) {
+    val solid = SchedulerTheme.colors.hue(hue = hue).solid
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .alpha(alpha = 0.6f)
+            .dashedBorder(
+                color = solid,
+                width = 1.5.dp,
+                radius = 8.dp,
+            ),
+    )
 }

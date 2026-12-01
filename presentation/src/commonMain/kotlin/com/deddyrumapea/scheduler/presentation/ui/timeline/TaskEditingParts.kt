@@ -54,6 +54,14 @@ import com.deddyrumapea.scheduler.presentation.ui.theme.elevation
 import kotlinx.datetime.TimeZone
 import kotlin.math.roundToInt
 
+private val BarVerticalInset = 6.dp
+private val BarGap = 1.dp
+private const val MinBarWidthPx = 2f
+private val FloatingGap = 16.dp
+private val ScreenMargin = 8.dp
+private val ToolbarHeight = 44.dp
+private val ToolbarButtonShape = RoundedCornerShape(size = 10.dp)
+
 /**
  * Long press on empty grid, then drag, to draw a new task.
  *
@@ -65,12 +73,12 @@ internal fun Modifier.drawToCreate(
     onDrag: (dx: Float) -> Unit,
     onEnd: () -> Unit,
     onCancel: () -> Unit,
-): Modifier = pointerInput(Unit) {
+): Modifier = pointerInput(key1 = Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = true)
-        val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        val press = awaitLongPressOrCancellation(pointerId = down.id) ?: return@awaitEachGesture
         onStart(press.position.x, press.position.y)
-        val completed = drag(press.id) { change ->
+        val completed = drag(pointerId = press.id) { change ->
             onDrag(change.positionChange().x)
             change.consume()
         }
@@ -80,73 +88,139 @@ internal fun Modifier.drawToCreate(
 
 /** The bar being drawn, in the row under the finger, with its length above it. */
 @Composable
-internal fun DrawPreview(session: DragSession, state: TimelineState, rowHeight: Dp, zone: TimeZone) {
+internal fun DrawPreview(
+    session: DragSession,
+    state: TimelineState,
+    rowHeight: Dp,
+    zone: TimeZone,
+) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     val density = LocalDensity.current
-    val p = session.preview
-    val gap = with(density) { 1.dp.toPx() }
-    val left = state.timeToX(p.start) + gap
-    val width = with(density) { (state.timeToX(p.end) - left - gap).coerceAtLeast(2f).toDp() }
-    val top = with(density) { (rowHeight * session.row + 6.dp).roundToPx() }
+    val preview = session.preview
+    val gap = with(density) { BarGap.toPx() }
+    val left = state.timeToX(time = preview.start) + gap
+    val width = with(density) {
+        (state.timeToX(time = preview.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
+    }
+    val barHeight = rowHeight - BarVerticalInset * 2
+    val top = with(density) { (rowHeight * session.row + BarVerticalInset).roundToPx() }
     Box(
-        Modifier
-            .zIndex(2f)
-            .offset { IntOffset((left - state.scrollX).roundToInt(), top) }
-            .wrapContentSize(Alignment.TopStart, unbounded = true)
-            .size(width, rowHeight - 12.dp)
-            .background(colors.accentSoft, RoundedCornerShape(8.dp))
-            .dashedBorder(colors.accent, 1.5.dp, 8.dp),
+        modifier = Modifier
+            .zIndex(zIndex = 2f)
+            .offset {
+                IntOffset(
+                    x = (left - state.scrollX).roundToInt(),
+                    y = top,
+                )
+            }
+            .wrapContentSize(
+                align = Alignment.TopStart,
+                unbounded = true,
+            )
+            .size(
+                width = width,
+                height = barHeight,
+            )
+            .background(
+                color = colors.accentSoft,
+                shape = RoundedCornerShape(size = 8.dp),
+            )
+            .dashedBorder(
+                color = colors.accent,
+                width = 1.5.dp,
+                radius = 8.dp,
+            ),
         contentAlignment = Alignment.CenterStart,
     ) {
         BasicText(
-            TimeFormat.range(p.start, p.end, zone),
+            text = TimeFormat.range(
+                start = preview.start,
+                end = preview.end,
+                zone = zone,
+            ),
             style = type.timeStrong.copy(color = colors.accentInk),
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(horizontal = 9.dp).wrapContentSize(Alignment.CenterStart, unbounded = true),
+            modifier = Modifier
+                .padding(horizontal = 9.dp)
+                .wrapContentSize(
+                    align = Alignment.CenterStart,
+                    unbounded = true,
+                ),
         )
     }
     FloatingLabel(
-        text = TimeFormat.duration(p.duration),
+        text = TimeFormat.duration(d = preview.duration),
         centerX = { left + with(density) { width.toPx() } / 2 - state.scrollX },
         viewportWidth = { state.viewportWidth },
         barTop = top,
-        barHeightPx = with(density) { (rowHeight - 12.dp).roundToPx() },
+        barHeightPx = with(density) { barHeight.roundToPx() },
     )
 }
 
-/** A dark bubble 16 dp above a bar (or below it in the first row), clamped to the screen. */
+/** A dark bubble above a bar (or below it in the first row), clamped to the screen. */
 @Composable
-private fun FloatingLabel(text: String, centerX: () -> Float, viewportWidth: () -> Float, barTop: Int, barHeightPx: Int) {
+private fun FloatingLabel(
+    text: String,
+    centerX: () -> Float,
+    viewportWidth: () -> Float,
+    barTop: Int,
+    barHeightPx: Int,
+) {
     val colors = SchedulerTheme.colors
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(size = 10.dp)
     BasicText(
-        text,
+        text = text,
         style = SchedulerTheme.type.value.copy(color = colors.surface),
         modifier = Modifier
-            .zIndex(4f)
-            .placeAboveBar(centerX, viewportWidth, barTop, barHeightPx)
-            .elevation(Elevation.Floating, shape)
-            .background(colors.ink, shape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .zIndex(zIndex = 4f)
+            .placeAboveBar(
+                centerX = centerX,
+                viewportWidth = viewportWidth,
+                barTop = barTop,
+                barHeightPx = barHeightPx,
+            )
+            .elevation(
+                level = Elevation.Floating,
+                shape = shape,
+            )
+            .background(
+                color = colors.ink,
+                shape = shape,
+            )
+            .padding(
+                horizontal = 10.dp,
+                vertical = 5.dp,
+            ),
     )
 }
 
 /**
- * Places content centered on a bar, 16 dp above it, or 16 dp below when there is no room above.
+ * Places content centered on a bar, above it, or below when there is no room above.
  * Reads scroll in placement only, so it follows the bar without recomposing.
  */
-internal fun Modifier.placeAboveBar(centerX: () -> Float, viewportWidth: () -> Float, barTop: Int, barHeightPx: Int): Modifier =
+internal fun Modifier.placeAboveBar(
+    centerX: () -> Float,
+    viewportWidth: () -> Float,
+    barTop: Int,
+    barHeightPx: Int,
+): Modifier =
     layout { measurable, constraints ->
-        val placeable = measurable.measure(Constraints())
-        layout(constraints.minWidth, constraints.minHeight) {
-            val margin = 8.dp.roundToPx()
+        val placeable = measurable.measure(constraints = Constraints())
+        layout(
+            width = constraints.minWidth,
+            height = constraints.minHeight,
+        ) {
+            val margin = ScreenMargin.roundToPx()
             val maxX = (viewportWidth() - placeable.width - margin).roundToInt().coerceAtLeast(margin)
             val x = (centerX() - placeable.width / 2f).roundToInt().coerceIn(margin, maxX)
-            val above = barTop - 16.dp.roundToPx() - placeable.height
-            val y = if (above >= 0) above else barTop + barHeightPx + 16.dp.roundToPx()
-            placeable.place(x, y)
+            val above = barTop - FloatingGap.roundToPx() - placeable.height
+            val y = if (above >= 0) above else barTop + barHeightPx + FloatingGap.roundToPx()
+            placeable.place(
+                x = x,
+                y = y,
+            )
         }
     }
 
@@ -168,100 +242,186 @@ internal fun SelectionToolbar(
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(size = 12.dp)
     Row(
-        Modifier
-            .zIndex(5f)
-            .placeAboveBar(centerX, viewportWidth, barTop, barHeightPx)
+        modifier = Modifier
+            .zIndex(zIndex = 5f)
+            .placeAboveBar(
+                centerX = centerX,
+                viewportWidth = viewportWidth,
+                barTop = barTop,
+                barHeightPx = barHeightPx,
+            )
             .semantics { contentDescription = "Task actions" }
-            .elevation(Elevation.Floating, shape)
-            .background(colors.ink, shape)
-            .height(44.dp)
+            .elevation(
+                level = Elevation.Floating,
+                shape = shape,
+            )
+            .background(
+                color = colors.ink,
+                shape = shape,
+            )
+            .height(height = ToolbarHeight)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            Modifier
-                .height(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClick = onEdit)
-                .padding(start = 8.dp, end = 10.dp),
+            modifier = Modifier
+                .height(height = ToolbarHeight)
+                .clip(shape = ToolbarButtonShape)
+                .clickable(
+                    role = Role.Button,
+                    onClick = onEdit,
+                )
+                .padding(
+                    start = 8.dp,
+                    end = 10.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            StrokeIcon(Icons.Pencil, colors.surface, size = 18.dp)
-            Spacer(Modifier.width(6.dp))
-            BasicText("Edit", style = type.labelStrong.copy(color = colors.surface))
+            StrokeIcon(
+                icon = Icons.Pencil,
+                tint = colors.surface,
+                size = 18.dp,
+                modifier = Modifier,
+            )
+            Spacer(modifier = Modifier.width(width = 6.dp))
+            BasicText(
+                text = "Edit",
+                style = type.labelStrong.copy(color = colors.surface),
+            )
         }
         ToolbarDivider()
-        ToolbarIcon(Icons.Copy, "Duplicate", onDuplicate)
-        ToolbarIcon(Icons.Trash, "Delete", onDelete)
+        ToolbarIcon(
+            icon = Icons.Copy,
+            description = "Duplicate",
+            onClick = onDuplicate,
+        )
+        ToolbarIcon(
+            icon = Icons.Trash,
+            description = "Delete",
+            onClick = onDelete,
+        )
         ToolbarDivider()
         Box(
-            Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(role = Role.Button, onClickLabel = "Next color", onClick = onCycleHue)
+            modifier = Modifier
+                .size(size = ToolbarHeight)
+                .clip(shape = ToolbarButtonShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Next color",
+                    onClick = onCycleHue,
+                )
                 .semantics { contentDescription = "Color, ${hue.name.lowercase()}" },
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier
-                    .size(24.dp)
-                    .background(colors.surface, CircleShape)
-                    .padding(2.dp)
-                    .background(colors.hue(hue).solid, CircleShape),
+                modifier = Modifier
+                    .size(size = 24.dp)
+                    .background(
+                        color = colors.surface,
+                        shape = CircleShape,
+                    )
+                    .padding(all = 2.dp)
+                    .background(
+                        color = colors.hue(hue = hue).solid,
+                        shape = CircleShape,
+                    ),
             )
         }
     }
 }
 
 @Composable
-private fun ToolbarIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun ToolbarIcon(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier
+            .size(size = ToolbarHeight)
+            .clip(shape = ToolbarButtonShape)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        StrokeIcon(icon, SchedulerTheme.colors.surface, size = 20.dp)
+        StrokeIcon(
+            icon = icon,
+            tint = SchedulerTheme.colors.surface,
+            size = 20.dp,
+            modifier = Modifier,
+        )
     }
 }
 
 @Composable
 private fun ToolbarDivider() {
-    Box(Modifier.padding(horizontal = 1.dp).width(1.dp).height(20.dp).background(SchedulerTheme.colors.ink3.copy(alpha = 0.6f)))
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 1.dp)
+            .width(width = 1.dp)
+            .height(height = 20.dp)
+            .background(color = SchedulerTheme.colors.ink3.copy(alpha = 0.6f)),
+    )
 }
 
 /**
- * A deleted bar on its way out: shrinks to its center and fades over 180 ms in its old row, while
- * the rows below spring up to close the gap.
+ * A deleted bar on its way out: shrinks to its center and fades in its old row, while the rows
+ * below spring up to close the gap.
  */
 @Composable
-internal fun ExitingBar(deleted: DeletedTask, state: TimelineState, rowHeight: Dp) {
+internal fun ExitingBar(
+    deleted: DeletedTask,
+    state: TimelineState,
+    rowHeight: Dp,
+) {
     val density = LocalDensity.current
-    val progress = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { progress.animateTo(0f, tween(180)) }
-    val alpha by rememberUpdatedState(progress.value)
+    val progress = remember { Animatable(initialValue = 1f) }
+    LaunchedEffect(key1 = Unit) {
+        progress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(durationMillis = 180),
+        )
+    }
+    val alpha by rememberUpdatedState(newValue = progress.value)
     if (alpha <= 0f) return
     val task = deleted.task
-    val hue = SchedulerTheme.colors.hue(task.hue)
-    val gap = with(density) { 1.dp.toPx() }
-    val left = state.timeToX(task.start) + gap
-    val width = with(density) { (state.timeToX(task.end) - left - gap).coerceAtLeast(2f).toDp() }
-    val top = with(density) { (rowHeight * deleted.index + 6.dp).roundToPx() }
+    val hue = SchedulerTheme.colors.hue(hue = task.hue)
+    val gap = with(density) { BarGap.toPx() }
+    val left = state.timeToX(time = task.start) + gap
+    val width = with(density) {
+        (state.timeToX(time = task.end) - left - gap).coerceAtLeast(MinBarWidthPx).toDp()
+    }
+    val top = with(density) { (rowHeight * deleted.index + BarVerticalInset).roundToPx() }
     Box(
-        Modifier
-            .zIndex(1.5f)
-            .offset { IntOffset((left - state.scrollX).roundToInt(), top) }
-            .wrapContentSize(Alignment.TopStart, unbounded = true)
-            .size(width, rowHeight - 12.dp)
+        modifier = Modifier
+            .zIndex(zIndex = 1.5f)
+            .offset {
+                IntOffset(
+                    x = (left - state.scrollX).roundToInt(),
+                    y = top,
+                )
+            }
+            .wrapContentSize(
+                align = Alignment.TopStart,
+                unbounded = true,
+            )
+            .size(
+                width = width,
+                height = rowHeight - BarVerticalInset * 2,
+            )
             .graphicsLayer {
                 scaleX = alpha
                 scaleY = alpha
                 this.alpha = alpha
             }
-            .background(hue.bg, RoundedCornerShape(8.dp)),
+            .background(
+                color = hue.bg,
+                shape = RoundedCornerShape(size = 8.dp),
+            ),
     )
 }

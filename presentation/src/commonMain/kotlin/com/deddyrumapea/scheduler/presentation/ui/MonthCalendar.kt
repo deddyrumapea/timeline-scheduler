@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -44,13 +45,10 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 
 private val CellHeight = 40.dp
+private const val DaysPerWeek = 7
 private val WeekdayInitials = listOf("M", "T", "W", "T", "F", "S", "S")
 
-/**
- * A month of days, Monday first, for the task sheet. The selected day is a filled accent circle,
- * today is ringed, and days outside [allowed] are faded and do nothing. The chevrons page months
- * with a short slide. The view model owns the month shown and where paging stops.
- */
+/** Monday first. Days outside [allowed] are faded and do nothing. */
 @Composable
 internal fun MonthCalendar(
     month: LocalDate,
@@ -61,27 +59,54 @@ internal fun MonthCalendar(
     canShowNext: Boolean,
     onShowMonth: (by: Int) -> Unit,
     onPick: (LocalDate) -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
 
-    Column(modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height = 44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             BasicText(
-                TimeFormat.monthYear(month),
-                style = type.labelStrong.copy(color = colors.ink, fontSize = 15.sp),
-                modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
+                text = TimeFormat.monthYear(date = month),
+                style = type.labelStrong.copy(
+                    color = colors.ink,
+                    fontSize = 15.sp,
+                ),
+                modifier = Modifier
+                    .weight(weight = 1f)
+                    .padding(start = 4.dp)
+                    .semantics { heading() },
             )
-            PageButton(Icons.ChevronLeft, "Previous month", canShowPrevious) { onShowMonth(-1) }
-            PageButton(Icons.ChevronRight, "Next month", canShowNext) { onShowMonth(1) }
+            PageButton(
+                icon = Icons.ChevronLeft,
+                description = "Previous month",
+                enabled = canShowPrevious,
+            ) { onShowMonth(-1) }
+            PageButton(
+                icon = Icons.ChevronRight,
+                description = "Next month",
+                enabled = canShowNext,
+            ) { onShowMonth(1) }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+        ) {
             WeekdayInitials.forEach {
                 BasicText(
-                    it,
-                    style = type.overline.copy(color = colors.ink3, fontSize = 11.sp, textAlign = TextAlign.Center),
-                    modifier = Modifier.weight(1f),
+                    text = it,
+                    style = type.overline.copy(
+                        color = colors.ink3,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = Modifier.weight(weight = 1f),
                 )
             }
         }
@@ -89,11 +114,22 @@ internal fun MonthCalendar(
             targetState = month,
             transitionSpec = {
                 val forward = targetState > initialState
-                (slideInHorizontally(tween(220)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(220)))
-                    .togetherWith(slideOutHorizontally(tween(180)) { if (forward) -it / 3 else it / 3 } + fadeOut(tween(120)))
+                val enter = slideInHorizontally(animationSpec = tween(durationMillis = 220)) {
+                    if (forward) it / 3 else -it / 3
+                } + fadeIn(animationSpec = tween(durationMillis = 220))
+                val exit = slideOutHorizontally(animationSpec = tween(durationMillis = 180)) {
+                    if (forward) -it / 3 else it / 3
+                } + fadeOut(animationSpec = tween(durationMillis = 120))
+                enter.togetherWith(exit)
             },
-        ) { shown ->
-            MonthGrid(shown, selected, today, allowed, onPick)
+        ) { shownMonth ->
+            MonthGrid(
+                month = shownMonth,
+                selected = selected,
+                today = today,
+                allowed = allowed,
+                onPick = onPick,
+            )
         }
     }
 }
@@ -108,36 +144,66 @@ private fun MonthGrid(
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val lead = month.dayOfWeek.isoDayNumber - 1
-    val days = month.plus(DatePeriod(months = 1)).minus(DatePeriod(days = 1)).day
-    val weeks = (lead + days + 6) / 7
+    val leadingBlankDays = month.dayOfWeek.isoDayNumber - 1
+    val daysInMonth = month.plus(DatePeriod(months = 1)).minus(DatePeriod(days = 1)).day
+    val weekCount = (leadingBlankDays + daysInMonth + DaysPerWeek - 1) / DaysPerWeek
     Column {
-        repeat(weeks) { week ->
-            Row(Modifier.fillMaxWidth()) {
-                repeat(7) { col ->
-                    val n = week * 7 + col - lead + 1
-                    Box(Modifier.weight(1f).height(CellHeight), contentAlignment = Alignment.Center) {
-                        if (n in 1..days) {
-                            val date = month.plus(DatePeriod(days = n - 1))
+        repeat(weekCount) { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                repeat(DaysPerWeek) { column ->
+                    val dayOfMonth = week * DaysPerWeek + column - leadingBlankDays + 1
+                    Box(
+                        modifier = Modifier
+                            .weight(weight = 1f)
+                            .height(height = CellHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (dayOfMonth in 1..daysInMonth) {
+                            val date = month.plus(DatePeriod(days = dayOfMonth - 1))
                             val enabled = date in allowed
                             val isSelected = date == selected
                             val isToday = date == today
                             Box(
-                                Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .then(if (isSelected) Modifier.background(colors.accent, CircleShape) else Modifier)
-                                    .then(if (isToday && !isSelected) Modifier.border(1.5.dp, colors.accent, CircleShape) else Modifier)
-                                    .clickable(enabled = enabled, role = Role.Button) { onPick(date) }
+                                modifier = Modifier
+                                    .size(size = 36.dp)
+                                    .clip(shape = CircleShape)
+                                    .then(
+                                        other = if (isSelected) {
+                                            Modifier.background(
+                                                color = colors.accent,
+                                                shape = CircleShape,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .then(
+                                        other = if (isToday && !isSelected) {
+                                            Modifier.border(
+                                                width = 1.5.dp,
+                                                color = colors.accent,
+                                                shape = CircleShape,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .clickable(
+                                        enabled = enabled,
+                                        role = Role.Button,
+                                    ) { onPick(date) }
                                     .semantics {
-                                        contentDescription = TimeFormat.relativeDate(date, today)
+                                        contentDescription = TimeFormat.relativeDate(
+                                            date = date,
+                                            today = today,
+                                        )
                                         this.selected = isSelected
                                     }
-                                    .alpha(if (enabled) 1f else 0.35f),
+                                    .alpha(alpha = if (enabled) 1f else 0.35f),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 BasicText(
-                                    n.toString(),
+                                    text = dayOfMonth.toString(),
                                     style = (if (isSelected || isToday) type.value else type.valueRegular).copy(
                                         color = when {
                                             isSelected -> colors.onAccent
@@ -157,17 +223,30 @@ private fun MonthGrid(
 }
 
 @Composable
-private fun PageButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, enabled: Boolean, onClick: () -> Unit) {
+private fun PageButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        modifier = Modifier
+            .size(size = 44.dp)
+            .clip(shape = RoundedCornerShape(size = 10.dp))
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = description }
-            .alpha(if (enabled) 1f else 0.3f),
+            .alpha(alpha = if (enabled) 1f else 0.3f),
         contentAlignment = Alignment.Center,
     ) {
-        StrokeIcon(icon, SchedulerTheme.colors.ink2, size = 20.dp)
+        StrokeIcon(
+            icon = icon,
+            tint = SchedulerTheme.colors.ink2,
+            size = 20.dp,
+            modifier = Modifier,
+        )
     }
 }
-

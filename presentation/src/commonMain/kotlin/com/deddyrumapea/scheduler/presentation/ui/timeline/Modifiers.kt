@@ -19,17 +19,39 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
-/** A dashed rounded outline, for the ghost bar left at a drag's origin. */
-fun Modifier.dashedBorder(color: Color, width: Dp, radius: Dp): Modifier = drawBehind {
-    val stroke = width.toPx()
-    val dash = 5f * density
+private val DashLength = 5.dp
+private const val DashGapRatio = 0.7f
+private const val PinchPointerCount = 2
+
+fun Modifier.dashedBorder(
+    color: Color,
+    width: Dp,
+    radius: Dp,
+): Modifier = drawBehind {
+    val strokeWidth = width.toPx()
+    val dashLength = DashLength.toPx()
     drawRoundRect(
         color = color,
-        topLeft = Offset(stroke / 2, stroke / 2),
-        size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius(radius.toPx()),
-        style = Stroke(width = stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash * 0.7f))),
+        topLeft = Offset(
+            x = strokeWidth / 2,
+            y = strokeWidth / 2,
+        ),
+        size = Size(
+            width = size.width - strokeWidth,
+            height = size.height - strokeWidth,
+        ),
+        cornerRadius = CornerRadius(x = radius.toPx()),
+        style = Stroke(
+            width = strokeWidth,
+            pathEffect = PathEffect.dashPathEffect(
+                intervals = floatArrayOf(
+                    dashLength,
+                    dashLength * DashGapRatio,
+                ),
+            ),
+        ),
     )
 }
 
@@ -40,19 +62,30 @@ fun Modifier.dashedBorder(color: Color, width: Dp, radius: Dp): Modifier = drawB
  * consumes once a second finger is down. One finger gestures pass through untouched.
  */
 @Composable
-fun Modifier.pinchToZoom(enabled: Boolean, onZoom: (zoom: Float, focalX: Float) -> Unit): Modifier {
-    val callback by rememberUpdatedState(onZoom)
-    val isEnabled by rememberUpdatedState(enabled)
+fun Modifier.pinchToZoom(
+    enabled: Boolean,
+    onZoom: (zoom: Float, focalX: Float) -> Unit,
+): Modifier {
+    val currentOnZoom by rememberUpdatedState(newValue = onZoom)
+    val currentEnabled by rememberUpdatedState(newValue = enabled)
     // Always installed, gated by state: dropping the modifier while a drag starts would change the
     // ancestor's modifier chain mid-gesture and cancel the drag.
-    return pointerInput(Unit) {
+    return pointerInput(key1 = Unit) {
         awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial,
+            )
             do {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
-                if (isEnabled && event.changes.count { it.pressed } >= 2) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+                if (currentEnabled && event.changes.count { it.pressed } >= PinchPointerCount) {
                     val zoom = event.calculateZoom()
-                    if (zoom != 1f) callback(zoom, event.calculateCentroid(useCurrent = true).x)
+                    if (zoom != 1f) {
+                        currentOnZoom(
+                            zoom,
+                            event.calculateCentroid(useCurrent = true).x,
+                        )
+                    }
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                 }
             } while (event.changes.any { it.pressed })

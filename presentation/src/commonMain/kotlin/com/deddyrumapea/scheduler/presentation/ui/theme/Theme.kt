@@ -48,43 +48,154 @@ data class SchedulerType(
     val timeStrong: TextStyle,
 )
 
-private val CenteredLine = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val CenteredLine = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
 
 @Composable
 private fun rememberSchedulerType(): SchedulerType {
     val inter = FontFamily(
-        Font(Res.font.inter_regular, FontWeight.Normal),
-        Font(Res.font.inter_medium, FontWeight.Medium),
-        Font(Res.font.inter_semibold, FontWeight.SemiBold),
+        Font(
+            resource = Res.font.inter_regular,
+            weight = FontWeight.Normal,
+        ),
+        Font(
+            resource = Res.font.inter_medium,
+            weight = FontWeight.Medium,
+        ),
+        Font(
+            resource = Res.font.inter_semibold,
+            weight = FontWeight.SemiBold,
+        ),
     )
-    val grotesk = FontFamily(Font(Res.font.spacegrotesk_semibold, FontWeight.SemiBold))
+    val grotesk = FontFamily(
+        Font(
+            resource = Res.font.spacegrotesk_semibold,
+            weight = FontWeight.SemiBold,
+        ),
+    )
     val mono = FontFamily(
-        Font(Res.font.jetbrainsmono_medium, FontWeight.Medium),
-        Font(Res.font.jetbrainsmono_semibold, FontWeight.SemiBold),
+        Font(
+            resource = Res.font.jetbrainsmono_medium,
+            weight = FontWeight.Medium,
+        ),
+        Font(
+            resource = Res.font.jetbrainsmono_semibold,
+            weight = FontWeight.SemiBold,
+        ),
     )
-    return remember(inter, grotesk, mono) {
-        fun style(family: FontFamily, weight: FontWeight, size: Int, line: Int, tracking: Double = 0.0) = TextStyle(
+    return remember(
+        key1 = inter,
+        key2 = grotesk,
+        key3 = mono,
+    ) {
+        fun style(
+            family: FontFamily,
+            weight: FontWeight,
+            fontSizeSp: Int,
+            lineHeightSp: Int,
+            letterSpacingEm: Double,
+        ) = TextStyle(
             fontFamily = family,
             fontWeight = weight,
-            fontSize = size.sp,
-            lineHeight = line.sp,
-            letterSpacing = tracking.em,
+            fontSize = fontSizeSp.sp,
+            lineHeight = lineHeightSp.sp,
+            letterSpacing = letterSpacingEm.em,
             lineHeightStyle = CenteredLine,
         )
         SchedulerType(
-            display = style(grotesk, FontWeight.SemiBold, 28, 34, -0.02),
-            title = style(grotesk, FontWeight.SemiBold, 20, 28, -0.01),
-            action = style(inter, FontWeight.SemiBold, 16, 24),
-            label = style(inter, FontWeight.Medium, 14, 20),
-            labelStrong = style(inter, FontWeight.SemiBold, 14, 20),
-            section = style(inter, FontWeight.SemiBold, 13, 18),
-            barTitle = style(inter, FontWeight.SemiBold, 13, 18),
-            caption = style(inter, FontWeight.Medium, 12, 16),
-            overline = style(inter, FontWeight.SemiBold, 12, 16, 0.06),
-            value = style(mono, FontWeight.SemiBold, 13, 18),
-            valueRegular = style(mono, FontWeight.Medium, 13, 18),
-            time = style(mono, FontWeight.Medium, 11, 14),
-            timeStrong = style(mono, FontWeight.SemiBold, 11, 14),
+            display = style(
+                family = grotesk,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 28,
+                lineHeightSp = 34,
+                letterSpacingEm = -0.02,
+            ),
+            title = style(
+                family = grotesk,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 20,
+                lineHeightSp = 28,
+                letterSpacingEm = -0.01,
+            ),
+            action = style(
+                family = inter,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 16,
+                lineHeightSp = 24,
+                letterSpacingEm = 0.0,
+            ),
+            label = style(
+                family = inter,
+                weight = FontWeight.Medium,
+                fontSizeSp = 14,
+                lineHeightSp = 20,
+                letterSpacingEm = 0.0,
+            ),
+            labelStrong = style(
+                family = inter,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 14,
+                lineHeightSp = 20,
+                letterSpacingEm = 0.0,
+            ),
+            section = style(
+                family = inter,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 13,
+                lineHeightSp = 18,
+                letterSpacingEm = 0.0,
+            ),
+            barTitle = style(
+                family = inter,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 13,
+                lineHeightSp = 18,
+                letterSpacingEm = 0.0,
+            ),
+            caption = style(
+                family = inter,
+                weight = FontWeight.Medium,
+                fontSizeSp = 12,
+                lineHeightSp = 16,
+                letterSpacingEm = 0.0,
+            ),
+            overline = style(
+                family = inter,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 12,
+                lineHeightSp = 16,
+                letterSpacingEm = 0.06,
+            ),
+            value = style(
+                family = mono,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 13,
+                lineHeightSp = 18,
+                letterSpacingEm = 0.0,
+            ),
+            valueRegular = style(
+                family = mono,
+                weight = FontWeight.Medium,
+                fontSizeSp = 13,
+                lineHeightSp = 18,
+                letterSpacingEm = 0.0,
+            ),
+            time = style(
+                family = mono,
+                weight = FontWeight.Medium,
+                fontSizeSp = 11,
+                lineHeightSp = 14,
+                letterSpacingEm = 0.0,
+            ),
+            timeStrong = style(
+                family = mono,
+                weight = FontWeight.SemiBold,
+                fontSizeSp = 11,
+                lineHeightSp = 14,
+                letterSpacingEm = 0.0,
+            ),
         )
     }
 }
@@ -97,27 +208,59 @@ object SchedulerTheme {
     val type: SchedulerType @Composable get() = LocalType.current
 }
 
-/** Follows the system light or dark setting. Material is only configured for the bits we borrow (sheet). */
+/** Material is only configured for the bits we borrow (sheet). */
 @Composable
-fun SchedulerTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+fun SchedulerTheme(
+    dark: Boolean,
+    content: @Composable () -> Unit,
+) {
     val colors = if (dark) DarkColors else LightColors
     val scheme = if (dark) {
-        darkColorScheme(primary = colors.accent, surface = colors.surface, background = colors.bg, onSurface = colors.ink)
+        darkColorScheme(
+            primary = colors.accent,
+            surface = colors.surface,
+            background = colors.bg,
+            onSurface = colors.ink,
+        )
     } else {
-        lightColorScheme(primary = colors.accent, surface = colors.surface, background = colors.bg, onSurface = colors.ink)
+        lightColorScheme(
+            primary = colors.accent,
+            surface = colors.surface,
+            background = colors.bg,
+            onSurface = colors.ink,
+        )
     }
-    CompositionLocalProvider(LocalColors provides colors, LocalType provides rememberSchedulerType()) {
-        MaterialTheme(colorScheme = scheme, content = content)
+    CompositionLocalProvider(
+        LocalColors provides colors,
+        LocalType provides rememberSchedulerType(),
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            content = content,
+        )
     }
 }
 
 /** The three elevations of the design. Kept as named steps so nothing invents a fourth. */
-enum class Elevation(val blur: Dp) { Low(1.5.dp), Floating(8.dp), Drag(18.dp) }
+enum class Elevation(val blur: Dp) {
+    Low(blur = 1.5.dp),
+    Floating(blur = 8.dp),
+    Drag(blur = 18.dp),
+}
 
 @Composable
-fun Modifier.elevation(level: Elevation, shape: Shape = RoundedCornerShape(8.dp)): Modifier {
+fun Modifier.elevation(
+    level: Elevation,
+    shape: Shape,
+): Modifier {
     val shadowColor = SchedulerTheme.colors.shadow
-    return shadow(level.blur, shape, clip = false, ambientColor = shadowColor, spotColor = shadowColor)
+    return shadow(
+        elevation = level.blur,
+        shape = shape,
+        clip = false,
+        ambientColor = shadowColor,
+        spotColor = shadowColor,
+    )
 }
 
 object Radius {

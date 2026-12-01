@@ -33,9 +33,16 @@ import kotlin.time.Instant
 
 val AxisHeight = 52.dp
 
+private val PillHeight = 20.dp
+private val PillTop = 27.dp
+private val PillHorizontalPadding = 14.dp
+private val PillEdgeMargin = 2.dp
+private val MidTickHeight = 8.dp
+private val MinorTickHeight = 4.dp
+
 /**
  * The time axis. Drawn on a Canvas for the visible units only, reading [TimelineState.scrollX] in
- * the draw phase, so scrolling just redraws it. Labels sit on top, ticks and time pills below.
+ * the draw phase, so scrolling just redraws it.
  */
 @Composable
 fun TimeAxisHeader(
@@ -46,81 +53,178 @@ fun TimeAxisHeader(
     nowSide: NowSide,
     onJumpToNow: () -> Unit,
     draft: () -> Task?,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     val measurer = rememberTextMeasurer(cacheSize = 64)
     val scale = state.scale
     // Formatting a label allocates; the set of labels per scale is small, so cache by unit index.
-    val labels = remember(scale, zone) { HashMap<Long, String>() }
+    val labels = remember(
+        key1 = scale,
+        key2 = zone,
+    ) { HashMap<Long, String>() }
 
-    Box(modifier.fillMaxWidth().height(AxisHeight)) {
-    Canvas(
-        Modifier
-            .matchParentSize()
-            .semantics { contentDescription = "Time axis, ${scale.label.lowercase()} scale" },
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height = AxisHeight),
     ) {
-        val unitPx = state.unitPx
-        val scrollX = state.scrollX
-        val unitDp = unitPx / density
-        val line = 1.dp.toPx()
-        val h = size.height
+        Canvas(
+            modifier = Modifier
+                .matchParentSize()
+                .semantics { contentDescription = "Time axis, ${scale.label.lowercase()} scale" },
+        ) {
+            val unitPx = state.unitPx
+            val scrollX = state.scrollX
+            val unitDp = unitPx / density
+            val lineWidth = 1.dp.toPx()
+            val headerHeight = size.height
 
-        drawRect(colors.surface)
+            drawRect(color = colors.surface)
 
-        val session = drag()
-        // While moving, drawing or editing a draft, both edges are marked on the axis.
-        val marked = when {
-            session != null && (session.mode == DragMode.Move || session.mode == DragMode.Draw) -> session.preview
-            session == null -> draft()
-            else -> null
-        }
-        if (marked != null) {
-            val x1 = state.timeToX(marked.start) - scrollX
-            val x2 = state.timeToX(marked.end) - scrollX
-            drawRect(colors.accentSoft, Offset(x1, 0f), Size(x2 - x1, h))
-        }
-
-        val stride = AxisMath.labelStride(unitDp)
-        val subs = AxisMath.minorSubdivisions(scale, unitDp)
-        for (k in AxisMath.visibleUnits(scrollX, size.width, unitPx, state.unitCount)) {
-            val x = k * unitPx - scrollX
-            drawRect(colors.line, Offset(x, 0f), Size(line, h))
-            for (j in 1 until subs) {
-                val tickH = if (subs % 2 == 0 && j == subs / 2) 8.dp.toPx() else 4.dp.toPx()
-                drawRect(colors.line, Offset(x + j * unitPx / subs, h - tickH), Size(line, tickH))
+            val session = drag()
+            val markedSpan = when {
+                session != null && (session.mode == DragMode.Move || session.mode == DragMode.Draw) -> session.preview
+                session == null -> draft()
+                else -> null
             }
-            if (k % stride == 0L) {
-                val label = labels.getOrPut(k) {
-                    TimeFormat.axisLabel(scale, state.range.start + scale.unit * k.toDouble(), zone)
+            if (markedSpan != null) {
+                val x1 = state.timeToX(time = markedSpan.start) - scrollX
+                val x2 = state.timeToX(time = markedSpan.end) - scrollX
+                drawRect(
+                    color = colors.accentSoft,
+                    topLeft = Offset(
+                        x = x1,
+                        y = 0f,
+                    ),
+                    size = Size(
+                        width = x2 - x1,
+                        height = headerHeight,
+                    ),
+                )
+            }
+
+            val labelStride = AxisMath.labelStride(unitWidthDp = unitDp)
+            val minorTicks = AxisMath.minorSubdivisions(
+                scale = scale,
+                unitWidthDp = unitDp,
+            )
+            val visibleUnits = AxisMath.visibleUnits(
+                scrollX = scrollX,
+                viewportWidth = size.width,
+                unitPx = unitPx,
+                unitCount = state.unitCount,
+            )
+            for (unitIndex in visibleUnits) {
+                val x = unitIndex * unitPx - scrollX
+                drawRect(
+                    color = colors.line,
+                    topLeft = Offset(
+                        x = x,
+                        y = 0f,
+                    ),
+                    size = Size(
+                        width = lineWidth,
+                        height = headerHeight,
+                    ),
+                )
+                for (tick in 1 until minorTicks) {
+                    val isMidpoint = minorTicks % 2 == 0 && tick == minorTicks / 2
+                    val tickHeight = if (isMidpoint) MidTickHeight.toPx() else MinorTickHeight.toPx()
+                    drawRect(
+                        color = colors.line,
+                        topLeft = Offset(
+                            x = x + tick * unitPx / minorTicks,
+                            y = headerHeight - tickHeight,
+                        ),
+                        size = Size(
+                            width = lineWidth,
+                            height = tickHeight,
+                        ),
+                    )
                 }
-                // Labels near the right edge would otherwise wrap into the remaining width; let them clip.
-                drawText(
-                    measurer, label, Offset(x + 6.dp.toPx(), 8.dp.toPx()), type.time.copy(color = colors.ink2),
-                    overflow = TextOverflow.Visible, softWrap = false, maxLines = 1,
+                if (unitIndex % labelStride == 0L) {
+                    val label = labels.getOrPut(unitIndex) {
+                        TimeFormat.axisLabel(
+                            scale = scale,
+                            time = state.range.start + scale.unit * unitIndex.toDouble(),
+                            zone = zone,
+                        )
+                    }
+                    // Labels near the right edge would otherwise wrap into the remaining width; let them clip.
+                    drawText(
+                        textMeasurer = measurer,
+                        text = label,
+                        topLeft = Offset(
+                            x = x + 6.dp.toPx(),
+                            y = 8.dp.toPx(),
+                        ),
+                        style = type.time.copy(color = colors.ink2),
+                        overflow = TextOverflow.Visible,
+                        softWrap = false,
+                        maxLines = 1,
+                    )
+                }
+            }
+            drawRect(
+                color = colors.line,
+                topLeft = Offset(
+                    x = 0f,
+                    y = headerHeight - lineWidth,
+                ),
+                size = Size(
+                    width = size.width,
+                    height = lineWidth,
+                ),
+            )
+
+            val edges = session?.preview ?: draft()
+            if (edges != null) {
+                val startKind = if (session?.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
+                val endKind = if (session?.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
+                drawPill(
+                    measurer = measurer,
+                    centerX = state.timeToX(time = edges.start) - scrollX,
+                    text = TimeFormat.pillLabel(
+                        scale = scale,
+                        time = edges.start,
+                        zone = zone,
+                    ),
+                    style = type.timeStrong,
+                    colors = colors,
+                    kind = startKind,
+                )
+                drawPill(
+                    measurer = measurer,
+                    centerX = state.timeToX(time = edges.end) - scrollX,
+                    text = TimeFormat.pillLabel(
+                        scale = scale,
+                        time = edges.end,
+                        zone = zone,
+                    ),
+                    style = type.timeStrong,
+                    colors = colors,
+                    kind = endKind,
                 )
             }
         }
-        drawRect(colors.line, Offset(0f, h - line), Size(size.width, line))
-
-        val edges = session?.preview ?: draft()
-        if (edges != null) {
-            val p = edges
-            val startKind = if (session?.mode == DragMode.ResizeEnd) PillKind.Anchored else PillKind.Active
-            val endKind = if (session?.mode == DragMode.ResizeStart) PillKind.Anchored else PillKind.Active
-            drawPill(measurer, state.timeToX(p.start) - scrollX, TimeFormat.pillLabel(scale, p.start, zone), type.timeStrong, colors, startKind)
-            drawPill(measurer, state.timeToX(p.end) - scrollX, TimeFormat.pillLabel(scale, p.end, zone), type.timeStrong, colors, endKind)
+        // The now pill is a composable, not drawn here: when docked it is a real button with a shadow.
+        if (drag() == null && draft() == null) {
+            NowPill(
+                state = state,
+                now = now,
+                zone = zone,
+                side = nowSide,
+                onJumpToNow = onJumpToNow,
+            )
         }
-    }
-    // The now pill is a composable, not drawn here: when docked it is a real button with a shadow.
-    if (drag() == null && draft() == null) NowPill(state, now, zone, nowSide, onJumpToNow)
     }
 }
 
 private enum class PillKind { Active, Anchored }
 
-/** A 20 dp time pill centered on [centerX] in the lower tier of the header. */
+/** A time pill centered on [centerX] in the lower tier of the header. */
 private fun DrawScope.drawPill(
     measurer: TextMeasurer,
     centerX: Float,
@@ -133,22 +237,48 @@ private fun DrawScope.drawPill(
         PillKind.Active -> colors.accent to colors.onAccent
         PillKind.Anchored -> colors.sunken to colors.accentInk
     }
-    val layout = measurer.measure(text, style.copy(color = fg))
-    val pillH = 20.dp.toPx()
-    val pillW = layout.size.width + 14.dp.toPx()
-    val left = (centerX - pillW / 2f).coerceIn(2.dp.toPx(), size.width - pillW - 2.dp.toPx())
-    val top = 27.dp.toPx()
-    val radius = CornerRadius(pillH / 2f)
-    drawRoundRect(bg, Offset(left, top), Size(pillW, pillH), radius)
+    val layout = measurer.measure(
+        text = text,
+        style = style.copy(color = fg),
+    )
+    val pillHeight = PillHeight.toPx()
+    val pillWidth = layout.size.width + PillHorizontalPadding.toPx()
+    val left = (centerX - pillWidth / 2f).coerceIn(PillEdgeMargin.toPx(), size.width - pillWidth - PillEdgeMargin.toPx())
+    val top = PillTop.toPx()
+    val radius = CornerRadius(x = pillHeight / 2f)
+    drawRoundRect(
+        color = bg,
+        topLeft = Offset(
+            x = left,
+            y = top,
+        ),
+        size = Size(
+            width = pillWidth,
+            height = pillHeight,
+        ),
+        cornerRadius = radius,
+    )
     if (kind == PillKind.Anchored) {
         val stroke = 1.dp.toPx()
         drawRoundRect(
-            colors.accent,
-            Offset(left + stroke / 2, top + stroke / 2),
-            Size(pillW - stroke, pillH - stroke),
-            radius,
-            style = Stroke(stroke),
+            color = colors.accent,
+            topLeft = Offset(
+                x = left + stroke / 2,
+                y = top + stroke / 2,
+            ),
+            size = Size(
+                width = pillWidth - stroke,
+                height = pillHeight - stroke,
+            ),
+            cornerRadius = radius,
+            style = Stroke(width = stroke),
         )
     }
-    drawText(layout, topLeft = Offset(left + (pillW - layout.size.width) / 2f, top + (pillH - layout.size.height) / 2f))
+    drawText(
+        textLayoutResult = layout,
+        topLeft = Offset(
+            x = left + (pillWidth - layout.size.width) / 2f,
+            y = top + (pillHeight - layout.size.height) / 2f,
+        ),
+    )
 }

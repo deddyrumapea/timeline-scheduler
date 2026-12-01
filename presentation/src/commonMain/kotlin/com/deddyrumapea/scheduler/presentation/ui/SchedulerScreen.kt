@@ -71,11 +71,18 @@ import com.deddyrumapea.scheduler.presentation.ui.components.Toast
 import com.deddyrumapea.scheduler.presentation.ui.components.ZoomPill
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.ui.timeline.Timeline
+import com.deddyrumapea.scheduler.presentation.ui.timeline.TimelineState
 import com.deddyrumapea.scheduler.presentation.ui.timeline.rememberTimelineState
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Duration
 
 private const val ZoomStep = 1.25f
+private const val DraftFollowAnchor = 0.3f
+private val RevealMargin = 16.dp
+private val ZoomPillAndNewTaskButtonHeight = 104.dp
+private val TimelineBottomPadding = 120.dp
+private val SheetClearance = 24.dp
 
 @Composable
 fun SchedulerScreen(viewModel: SchedulerViewModel) {
@@ -83,7 +90,11 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     // Reading the saved schedule takes a few milliseconds. Wait for it rather than laying out a
     // timeline whose range and zoom would change under it a frame later.
     if (!ui.loaded) {
-        Box(Modifier.fillMaxSize().background(SchedulerTheme.colors.bg))
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(color = SchedulerTheme.colors.bg),
+        )
         return
     }
     val config = ui.config
@@ -91,10 +102,22 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
-    val timeline = rememberTimelineState(ui.range, config)
+    val timeline = rememberTimelineState(
+        range = ui.range,
+        config = config,
+    )
     // Config is the source of truth; the viewport follows it, keeping the center time in place.
     // Pinch updates the viewport first (around the fingers) and then config, so this is a no-op then.
-    LaunchedEffect(config.timeScale, config.unitWidth) { timeline.setGeometry(config.timeScale, config.unitWidth) }
+    LaunchedEffect(
+        key1 = config.timeScale,
+        key2 = config.unitWidth,
+    ) {
+        timeline.setGeometry(
+            scale = config.timeScale,
+            unitWidth = config.unitWidth,
+            focalX = timeline.viewportWidth / 2f,
+        )
+    }
 
     val session = ui.session
     val mode = ui.mode
@@ -102,61 +125,81 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     val now = ui.now
     val editor = ui.editor
     val verticalScroll = rememberScrollState()
-    var sheetHeight by remember { mutableIntStateOf(0) }
+    var sheetHeight by remember { mutableIntStateOf(value = 0) }
     val density = LocalDensity.current
 
-    // Scrolls rows so [index] sits clear of whatever covers the bottom of the timeline.
-    suspend fun revealRow(index: Int, coveredBottom: Float) {
+    suspend fun scrollRowClearOfBottom(
+        index: Int,
+        coveredBottomPx: Float,
+    ) {
         if (index < 0) return
         withFrameNanos { } // let the content resize first
         val rowPx = with(density) { viewModel.uiState.config.rowHeight.toPx() }
-        val margin = with(density) { 16.dp.toPx() }
-        val top = index * rowPx
-        val bottom = top + rowPx
-        val visibleH = timeline.viewportHeight - coveredBottom
+        val marginPx = with(density) { RevealMargin.toPx() }
+        val rowTop = index * rowPx
+        val rowBottom = rowTop + rowPx
+        val visibleHeight = timeline.viewportHeight - coveredBottomPx
         val scroll = verticalScroll.value
         val target = when {
-            bottom > scroll + visibleH - margin -> bottom - visibleH + margin
-            top < scroll -> top - margin
+            rowBottom > scroll + visibleHeight - marginPx -> rowBottom - visibleHeight + marginPx
+            rowTop < scroll -> rowTop - marginPx
             else -> return
         }
-        verticalScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
+        verticalScroll.animateScrollTo(value = target.toInt().coerceAtLeast(0))
     }
 
-    // After Add or Duplicate the view model asks for the new row to be shown, clear of the zoom
-    // pill and the + button.
-    LaunchedEffect(ui.reveal) {
+    LaunchedEffect(key1 = ui.reveal) {
         val request = ui.reveal ?: return@LaunchedEffect
-        revealRow(viewModel.uiState.tasks.indexOfFirst { it.id == request.taskId }, with(density) { 104.dp.toPx() })
-        viewModel.onRevealHandled(request)
+        scrollRowClearOfBottom(
+            index = viewModel.uiState.tasks.indexOfFirst { it.id == request.taskId },
+            coveredBottomPx = with(density) { ZoomPillAndNewTaskButtonHeight.toPx() },
+        )
+        viewModel.onRevealHandled(request = request)
     }
 
-    // A light tick for every snap step a drag crosses.
-    LaunchedEffect(session?.snapTicks) {
-        if ((session?.snapTicks ?: 0) > 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+    LaunchedEffect(key1 = session?.snapTicks) {
+        if ((session?.snapTicks ?: 0) > 0) {
+            haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.SegmentFrequentTick)
+        }
     }
 
-    val actions = remember(viewModel, timeline) {
+    val actions = remember(
+        key1 = viewModel,
+        key2 = timeline,
+    ) {
         TaskActions(
             onSelect = viewModel::select,
             onEdit = viewModel::startEdit,
             onDuplicate = {
-                viewModel.duplicate(it)
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                viewModel.duplicate(id = it)
+                haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.Confirm)
             },
-            onDelete = { if (viewModel.delete(it)) haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
+            onDelete = {
+                if (viewModel.delete(id = it)) {
+                    haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.Confirm)
+                }
+            },
             onCycleHue = viewModel::cycleHue,
             onNudge = viewModel::nudge,
             onStartDrag = viewModel::startDrag,
             onStartDraw = viewModel::startDraw,
-            // Pixels become time at the current zoom.
-            onDragBy = { viewModel.dragBy(it, timeline.pxPerMs) },
-            onAutoScrolled = { viewModel.autoScrolled(it, timeline.pxPerMs) },
+            onDragBy = {
+                viewModel.dragBy(
+                    dxPx = it,
+                    pxPerMs = timeline.pxPerMs,
+                )
+            },
+            onAutoScrolled = {
+                viewModel.autoScrolled(
+                    dxPx = it,
+                    pxPerMs = timeline.pxPerMs,
+                )
+            },
             onEndDrag = viewModel::endDrag,
             onCancelDrag = viewModel::cancelDrag,
         )
     }
-    val sheetActions = remember(viewModel) {
+    val sheetActions = remember(key1 = viewModel) {
         TaskSheetActions(
             onTitle = viewModel::setTitle,
             onTitleFocus = viewModel::onTitleFocusChanged,
@@ -167,81 +210,142 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
             onPickDate = viewModel::pickDate,
             onPickTime = viewModel::pickTime,
             onHue = viewModel::setHue,
-            onSubmit = { if (viewModel.submitEditor()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
+            onSubmit = {
+                if (viewModel.submitEditor()) {
+                    haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.Confirm)
+                }
+            },
             onCancel = viewModel::cancelEditor,
-            onDelete = { viewModel.uiState.editor?.let { if (viewModel.delete(it.draft.id)) haptics.performHapticFeedback(HapticFeedbackType.Confirm) } },
+            onDelete = {
+                viewModel.uiState.editor?.let {
+                    if (viewModel.delete(id = it.draft.id)) {
+                        haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.Confirm)
+                    }
+                }
+            },
         )
     }
 
-    // System back steps out of one layer at a time: a drag in flight, then the task sheet (same as
-    // Cancel), then the selection. Only with nothing open does back leave the app. The keyboard and
-    // the settings sheet handle back themselves before this sees it.
+    // Back steps out one layer at a time (drag, sheet, selection) and leaves the app only when
+    // nothing is open. The keyboard and the settings sheet handle back before this sees it.
     NavigationBackHandler(
-        state = rememberNavigationEventState(NavigationEventInfo.None),
+        state = rememberNavigationEventState(
+            currentInfo = NavigationEventInfo.None,
+            backInfo = emptyList(),
+            forwardInfo = emptyList(),
+        ),
         isBackEnabled = mode != ScreenMode.Idle,
         onBackCompleted = viewModel::stepBack,
     )
 
-    // Keep the draft's row visible above the sheet (and the keyboard, which grows the sheet).
-    LaunchedEffect(editor?.draft?.id, sheetHeight, config.rowHeight) {
-        val e = viewModel.uiState.editor ?: return@LaunchedEffect
-        revealRow(viewModel.uiState.visibleTasks.indexOfFirst { it.id == e.draft.id }, sheetHeight.toFloat())
+    // sheetHeight includes the keyboard, which grows the sheet.
+    LaunchedEffect(
+        key1 = editor?.draft?.id,
+        key2 = sheetHeight,
+        key3 = config.rowHeight,
+    ) {
+        val openEditor = viewModel.uiState.editor ?: return@LaunchedEffect
+        scrollRowClearOfBottom(
+            index = viewModel.uiState.visibleTasks.indexOfFirst { it.id == openEditor.draft.id },
+            coveredBottomPx = sheetHeight.toFloat(),
+        )
     }
 
-    // Follow the draft sideways when the sheet's pickers move it out of view, to another day say.
-    LaunchedEffect(editor?.draft?.start, editor?.draft?.end) {
-        val d = viewModel.uiState.editor?.draft ?: return@LaunchedEffect
-        val left = timeline.timeToX(d.start) - timeline.scrollX
-        val right = timeline.timeToX(d.end) - timeline.scrollX
-        if (right < 0f || left > timeline.viewportWidth) timeline.animateTo(d.start, anchor = 0.3f)
+    LaunchedEffect(
+        key1 = editor?.draft?.start,
+        key2 = editor?.draft?.end,
+    ) {
+        val draft = viewModel.uiState.editor?.draft ?: return@LaunchedEffect
+        val draftLeft = timeline.timeToX(time = draft.start) - timeline.scrollX
+        val draftRight = timeline.timeToX(time = draft.end) - timeline.scrollX
+        val draftOffscreen = draftRight < 0f || draftLeft > timeline.viewportWidth
+        if (draftOffscreen) {
+            timeline.animateTo(
+                time = draft.start,
+                anchor = DraftFollowAnchor,
+            )
+        }
     }
 
     fun zoomTo(width: Dp) {
-        timeline.setGeometry(timeline.scale, width)
-        viewModel.setUnitWidth(timeline.unitWidth)
+        timeline.setGeometry(
+            scale = timeline.scale,
+            unitWidth = width,
+            focalX = timeline.viewportWidth / 2f,
+        )
+        viewModel.setUnitWidth(width = timeline.unitWidth)
     }
 
-    Box(Modifier.fillMaxSize().background(colors.bg)) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(color = colors.bg),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    insets = WindowInsets.safeDrawing.only(sides = WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ),
+        ) {
             AppBar(
-                overline = TimeFormat.overline(now.toLocalDateTime(ui.timeZone).date),
+                overline = TimeFormat.overline(date = now.toLocalDateTime(timeZone = ui.timeZone).date),
                 mode = mode,
                 onSettings = viewModel::openSettings,
                 onCancel = viewModel::stepBack,
             )
             if (ui.storageUnavailable) {
                 BasicText(
-                    "Couldn't open your saved tasks. Changes in this session won't be saved.",
+                    text = "Couldn't open your saved tasks. Changes in this session won't be saved.",
                     style = SchedulerTheme.type.caption.copy(color = colors.danger),
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    modifier = Modifier
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = 12.dp,
+                        )
+                        .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            // The scale toolbar steps aside while a task is open, to give the timeline room.
-            AnimatedVisibility(visible = mode !is ScreenMode.Editing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Row(
-                Modifier
-                    .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
-                    .alpha(if (browsing) 1f else 0.4f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            AnimatedVisibility(
+                visible = mode !is ScreenMode.Editing,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
             ) {
-                SegmentedControl(
-                    options = TimeScale.entries,
-                    selected = config.timeScale,
-                    label = { it.label },
-                    onSelect = viewModel::setTimeScale,
-                    enabled = browsing,
-                    modifier = Modifier.weight(1f),
-                )
-                SnapChip(
-                    label = TimeFormat.snapChip(config.snap),
-                    onCycle = viewModel::cycleSnap,
-                    onOpenSettings = viewModel::openSettings,
-                    enabled = browsing,
-                )
+                Row(
+                    modifier = Modifier
+                        .padding(
+                            start = 20.dp,
+                            end = 20.dp,
+                            bottom = 16.dp,
+                        )
+                        .alpha(alpha = if (browsing) 1f else 0.4f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(space = 12.dp),
+                ) {
+                    SegmentedControl(
+                        options = TimeScale.entries,
+                        selected = config.timeScale,
+                        label = { it.label },
+                        onSelect = viewModel::setTimeScale,
+                        enabled = browsing,
+                        modifier = Modifier.weight(weight = 1f),
+                    )
+                    SnapChip(
+                        label = TimeFormat.snapChip(step = config.snap),
+                        onCycle = viewModel::cycleSnap,
+                        onOpenSettings = viewModel::openSettings,
+                        enabled = browsing,
+                        modifier = Modifier,
+                    )
+                }
             }
-            }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(height = 1.dp)
+                    .background(color = colors.line),
+            )
             Timeline(
                 state = timeline,
                 session = session,
@@ -251,51 +355,88 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 now = now,
                 zone = ui.timeZone,
                 verticalScroll = verticalScroll,
-                bottomPadding = if (editor != null) maxOf(120.dp, with(density) { sheetHeight.toDp() } + 24.dp) else 120.dp,
+                bottomPadding = if (editor != null) {
+                    maxOf(TimelineBottomPadding, with(density) { sheetHeight.toDp() } + SheetClearance)
+                } else {
+                    TimelineBottomPadding
+                },
                 actions = actions,
                 draft = editor?.draft,
                 draftIsNew = editor?.isNew == true,
                 exiting = ui.pendingUndo,
                 onPinchZoom = viewModel::setUnitWidth,
-                onJumpToNow = { scope.launch { timeline.animateTo(now) } },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onJumpToNow = {
+                    scope.launch {
+                        timeline.animateTo(
+                            time = now,
+                            anchor = TimelineState.NowAnchor,
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .weight(weight = 1f)
+                    .fillMaxWidth(),
             )
         }
 
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+        Box(
+            modifier = Modifier
+                .align(alignment = Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
             AnimatedVisibility(
                 visible = browsing,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 28.dp),
+                enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 120)),
+                modifier = Modifier
+                    .align(alignment = Alignment.BottomStart)
+                    .padding(
+                        start = 20.dp,
+                        bottom = 28.dp,
+                    ),
             ) {
                 ZoomPill(
                     percent = config.zoomPercent,
-                    onZoomOut = { zoomTo(timeline.unitWidth / ZoomStep) },
-                    onReset = { zoomTo(config.timeScale.defaultUnitWidth) },
-                    onZoomIn = { zoomTo(timeline.unitWidth * ZoomStep) },
+                    onZoomOut = { zoomTo(width = timeline.unitWidth / ZoomStep) },
+                    onReset = { zoomTo(width = config.timeScale.defaultUnitWidth) },
+                    onZoomIn = { zoomTo(width = timeline.unitWidth * ZoomStep) },
+                    modifier = Modifier,
                 )
             }
             AnimatedVisibility(
                 visible = browsing,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f),
-                exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.8f),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 24.dp),
+                enter = fadeIn(animationSpec = tween(durationMillis = 180)) + scaleIn(initialScale = 0.8f),
+                exit = fadeOut(animationSpec = tween(durationMillis = 120)) + scaleOut(targetScale = 0.8f),
+                modifier = Modifier
+                    .align(alignment = Alignment.BottomEnd)
+                    .padding(
+                        end = 20.dp,
+                        bottom = 24.dp,
+                    ),
             ) {
-                NewTaskButton(onClick = {
-                    viewModel.startCreate(around = timeline.timeAtViewport(timeline.viewportWidth / 2f))
-                })
+                NewTaskButton(
+                    onClick = {
+                        viewModel.startCreate(around = timeline.timeAtViewport(viewportX = timeline.viewportWidth / 2f))
+                    },
+                    modifier = Modifier,
+                )
             }
             AnimatedVisibility(
                 visible = !browsing,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(150)),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+                enter = fadeIn(animationSpec = tween(durationMillis = 180)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+                modifier = Modifier
+                    .align(alignment = Alignment.BottomCenter)
+                    .padding(bottom = 28.dp),
             ) {
-                val s = session
-                if (s != null) {
+                val dragSession = session
+                if (dragSession != null) {
                     Toast(
-                        text = dragToastText(s, config.snap),
+                        text = dragToastText(
+                            session = dragSession,
+                            snap = config.snap,
+                        ),
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
@@ -305,20 +446,28 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         UndoBar(
             deleted = ui.pendingUndo,
             onUndo = viewModel::undoDelete,
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
+            modifier = Modifier
+                .align(alignment = Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = 96.dp,
+                ),
         )
 
-        // The task sheet. Remembers the last editor so it can slide out with its content.
-        val lastEditor = rememberLastNonNull(editor)
+        val lastEditor = rememberLastNonNull(value = editor)
         AnimatedVisibility(
             visible = editor != null,
-            enter = slideInVertically(tween(280)) { it } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(animationSpec = tween(durationMillis = 280)) { it } +
+                fadeIn(animationSpec = tween(durationMillis = 180)),
+            exit = slideOutVertically(animationSpec = tween(durationMillis = 200)) { it } +
+                fadeOut(animationSpec = tween(durationMillis = 200)),
+            modifier = Modifier.align(alignment = Alignment.BottomCenter),
         ) {
-            lastEditor?.let { e ->
+            lastEditor?.let { shownEditor ->
                 TaskSheet(
-                    editor = e,
+                    editor = shownEditor,
                     picker = if (editor != null) ui.picker else null,
                     withWheel = ui.timePickable,
                     today = ui.today,
@@ -344,10 +493,13 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     }
 }
 
-private fun dragToastText(session: DragSession, snap: kotlin.time.Duration?): String = when {
-    session.hitMinimum -> "Minimum length ${TimeFormat.snapLong(TimeMath.minDuration(snap))}"
+private fun dragToastText(
+    session: DragSession,
+    snap: Duration?,
+): String = when {
+    session.hitMinimum -> "Minimum length ${TimeFormat.snapLong(step = TimeMath.minDuration(step = snap))}"
     snap == null -> "Snap off, free drag"
-    else -> "Snapping to ${TimeFormat.snapLong(snap)}"
+    else -> "Snapping to ${TimeFormat.snapLong(step = snap)}"
 }
 
 @Composable
@@ -360,11 +512,18 @@ private fun AppBar(
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 24.dp, bottom = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = 20.dp,
+                end = 12.dp,
+                top = 24.dp,
+                bottom = 12.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
-        Column(Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(weight = 1f)) {
             val (eyebrow, eyebrowColor) = when (mode) {
                 ScreenMode.Idle, is ScreenMode.Selected -> overline to colors.ink3
                 is ScreenMode.Dragging -> when (mode.session.mode) {
@@ -380,20 +539,42 @@ private fun AppBar(
                 is ScreenMode.Dragging -> if (mode.session.mode == DragMode.Draw) "Untitled" else mode.session.original.title
                 is ScreenMode.Editing -> mode.editor.draft.title.ifBlank { "Untitled" }
             }
-            BasicText(eyebrow.uppercase(), style = type.overline.copy(color = eyebrowColor))
             BasicText(
-                title,
+                text = eyebrow.uppercase(),
+                style = type.overline.copy(color = eyebrowColor),
+            )
+            BasicText(
+                text = title,
                 style = type.display.copy(color = colors.ink),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp).semantics { heading() },
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .semantics { heading() },
             )
         }
         when (mode) {
-            ScreenMode.Idle, is ScreenMode.Selected -> IconButton(Icons.Sliders, "Timeline settings", onSettings)
-            is ScreenMode.Dragging -> TextAction("Cancel", onCancel)
+            ScreenMode.Idle, is ScreenMode.Selected -> IconButton(
+                icon = Icons.Sliders,
+                description = "Timeline settings",
+                onClick = onSettings,
+                modifier = Modifier,
+            )
+            is ScreenMode.Dragging -> TextAction(
+                text = "Cancel",
+                onClick = onCancel,
+                modifier = Modifier,
+                emphasis = false,
+            )
             // A new task cancels from its sheet; an edit also cancels here.
-            is ScreenMode.Editing -> if (!mode.editor.isNew) TextAction("Cancel", onCancel)
+            is ScreenMode.Editing -> if (!mode.editor.isNew) {
+                TextAction(
+                    text = "Cancel",
+                    onClick = onCancel,
+                    modifier = Modifier,
+                    emphasis = false,
+                )
+            }
         }
     }
 }

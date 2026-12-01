@@ -11,7 +11,10 @@ fun schedulerDatabase(context: Context): SchedulerDatabase =
     instance ?: synchronized(SchedulerDatabase::class) {
         instance ?: run {
             val app = context.applicationContext
-            Room.databaseBuilder<SchedulerDatabase>(app, app.getDatabasePath(SchedulerDatabase.FILE_NAME).absolutePath)
+            Room.databaseBuilder<SchedulerDatabase>(
+                context = app,
+                name = app.getDatabasePath(SchedulerDatabase.FILE_NAME).absolutePath,
+            )
                 .buildWithBundledDriver()
                 .also { instance = it }
         }

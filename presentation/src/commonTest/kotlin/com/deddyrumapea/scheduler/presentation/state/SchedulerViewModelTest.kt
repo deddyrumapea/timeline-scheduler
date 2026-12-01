@@ -30,12 +30,12 @@ import kotlin.time.Instant
 @OptIn(ExperimentalCoroutinesApi::class)
 class SchedulerViewModelTest {
 
-    private val now = Instant.parse("2026-11-27T10:40:00Z")
+    private val now = Instant.parse(input = "2026-11-27T10:40:00Z")
     private val clock = object : Clock {
         override fun now(): Instant = now
     }
 
-    /** In-memory repository. Records saves, and can fail to load. */
+    /** Records saves, and fails to load when [schedule] is null. */
     private class FakeRepository(var schedule: Schedule?) : ScheduleRepository {
         val saved = mutableListOf<Schedule>()
         override suspend fun load(): Schedule = schedule ?: error("disk on fire")
@@ -45,9 +45,15 @@ class SchedulerViewModelTest {
     }
 
     /** On the 15 minute grid, so the snapping rules leave untouched times alone. */
-    private val gridStart = Instant.parse("2026-11-27T10:30:00Z")
-    private val tasks = List(8) { i ->
-        Task("t$i", "Task $i", gridStart + (i * 30).minutes, gridStart + (i * 30 + 60).minutes, TaskHue.entries[i % 5])
+    private val gridStart = Instant.parse(input = "2026-11-27T10:30:00Z")
+    private val tasks = List(size = 8) { i ->
+        Task(
+            id = "t$i",
+            title = "Task $i",
+            start = gridStart + (i * 30).minutes,
+            end = gridStart + (i * 30 + 60).minutes,
+            hue = TaskHue.entries[i % 5],
+        )
     }
     private lateinit var repository: FakeRepository
     private lateinit var dispatcher: TestDispatcher
@@ -59,27 +65,43 @@ class SchedulerViewModelTest {
     @BeforeTest
     fun setUp() {
         dispatcher = UnconfinedTestDispatcher()
-        Dispatchers.setMain(dispatcher)
-        repository = FakeRepository(Schedule(tasks, TimelineConfig()))
+        Dispatchers.setMain(dispatcher = dispatcher)
+        repository = FakeRepository(
+            schedule = Schedule(
+                tasks = tasks,
+                config = TimelineConfig.Default,
+            ),
+        )
     }
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = SchedulerViewModel(repository, clock, TimeZone.UTC)
-
-    // Loading and saving
+    private fun vm() = SchedulerViewModel(
+        repository = repository,
+        clock = clock,
+        timeZone = TimeZone.UTC,
+    )
 
     @Test
     fun loadsTheSavedScheduleAndSavesCommittedChanges() {
         val vm = vm()
         assertTrue(vm.uiState.loaded)
-        assertEquals(tasks, vm.uiState.tasks)
-        vm.startCreate(now)
-        vm.setTitle("Draft only")
-        assertTrue(repository.saved.isEmpty(), "drafts are not saved")
+        assertEquals(
+            expected = tasks,
+            actual = vm.uiState.tasks,
+        )
+        vm.startCreate(around = now)
+        vm.setTitle(title = "Draft only")
+        assertTrue(
+            actual = repository.saved.isEmpty(),
+            message = "drafts are not saved",
+        )
         assertTrue(vm.submitEditor())
-        assertEquals(vm.uiState.tasks, repository.saved.last().tasks)
+        assertEquals(
+            expected = vm.uiState.tasks,
+            actual = repository.saved.last().tasks,
+        )
     }
 
     @Test
@@ -89,228 +111,422 @@ class SchedulerViewModelTest {
         assertTrue(vm.uiState.loaded)
         assertTrue(vm.uiState.storageUnavailable)
         assertTrue(vm.uiState.tasks.isEmpty())
-        vm.startCreate(now)
-        vm.setTitle("New")
+        vm.startCreate(around = now)
+        vm.setTitle(title = "New")
         vm.submitEditor()
         assertTrue(repository.saved.isEmpty())
     }
 
-    // Create, edit, delete
-
     @Test
     fun cancellingACreateLeavesNothingBehind() {
         val vm = vm()
-        vm.startCreate(now)
-        assertEquals(tasks.size + 1, vm.uiState.visibleTasks.size)
+        vm.startCreate(around = now)
+        assertEquals(
+            expected = tasks.size + 1,
+            actual = vm.uiState.visibleTasks.size,
+        )
         vm.cancelEditor()
-        assertEquals(tasks, vm.uiState.tasks)
-        assertEquals(ScreenMode.Idle, vm.uiState.mode)
+        assertEquals(
+            expected = tasks,
+            actual = vm.uiState.tasks,
+        )
+        assertEquals(
+            expected = ScreenMode.Idle,
+            actual = vm.uiState.mode,
+        )
     }
 
     @Test
     fun addNeedsATitleInsertsBelowSelectionAndAsksToRevealIt() {
         val vm = vm()
-        vm.select(tasks[2].id)
-        vm.startCreate(now)
+        vm.select(id = tasks[2].id)
+        vm.startCreate(around = now)
         assertFalse(vm.submitEditor())
-        vm.setTitle("  Retro notes ")
+        vm.setTitle(title = "  Retro notes ")
         assertTrue(vm.submitEditor())
         val added = vm.uiState.tasks[3]
-        assertEquals("Retro notes", added.title)
-        assertEquals(1.hours, added.duration)
-        assertEquals(ScreenMode.Selected(added.id), vm.uiState.mode)
+        assertEquals(
+            expected = "Retro notes",
+            actual = added.title,
+        )
+        assertEquals(
+            expected = 1.hours,
+            actual = added.duration,
+        )
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = added.id),
+            actual = vm.uiState.mode,
+        )
         val reveal = assertNotNull(vm.uiState.reveal)
-        assertEquals(added.id, reveal.taskId)
-        vm.onRevealHandled(reveal)
+        assertEquals(
+            expected = added.id,
+            actual = reveal.taskId,
+        )
+        vm.onRevealHandled(request = reveal)
         assertNull(vm.uiState.reveal)
     }
 
     @Test
     fun editPreviewsLiveAndCancelRestores() {
         val vm = vm()
-        vm.startEdit(tasks[0].id)
-        vm.setTitle("Renamed")
-        assertEquals("Renamed", vm.uiState.visibleTasks[0].title)
-        assertEquals(tasks[0].title, vm.uiState.tasks[0].title)
+        vm.startEdit(id = tasks[0].id)
+        vm.setTitle(title = "Renamed")
+        assertEquals(
+            expected = "Renamed",
+            actual = vm.uiState.visibleTasks[0].title,
+        )
+        assertEquals(
+            expected = tasks[0].title,
+            actual = vm.uiState.tasks[0].title,
+        )
         vm.cancelEditor()
-        assertEquals(tasks[0], vm.uiState.visibleTasks[0])
-        assertEquals(ScreenMode.Selected(tasks[0].id), vm.uiState.mode)
+        assertEquals(
+            expected = tasks[0],
+            actual = vm.uiState.visibleTasks[0],
+        )
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = tasks[0].id),
+            actual = vm.uiState.mode,
+        )
     }
 
     @Test
     fun undoPutsTheTaskBackInPlaceAndTheOfferExpires() {
         val vm = vm()
-        assertTrue(vm.delete(tasks[4].id))
-        assertEquals(tasks.size - 1, vm.uiState.tasks.size)
-        assertEquals(tasks[4], vm.uiState.pendingUndo?.task)
+        assertTrue(vm.delete(id = tasks[4].id))
+        assertEquals(
+            expected = tasks.size - 1,
+            actual = vm.uiState.tasks.size,
+        )
+        assertEquals(
+            expected = tasks[4],
+            actual = vm.uiState.pendingUndo?.task,
+        )
         vm.undoDelete()
-        assertEquals(tasks, vm.uiState.tasks)
+        assertEquals(
+            expected = tasks,
+            actual = vm.uiState.tasks,
+        )
         assertNull(vm.uiState.pendingUndo)
 
-        vm.delete(tasks[1].id)
-        dispatcher.scheduler.advanceTimeBy(UndoMillis + 1L)
-        assertNull(vm.uiState.pendingUndo, "the offer is withdrawn after the countdown")
+        vm.delete(id = tasks[1].id)
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = UndoMillis + 1L)
+        assertNull(
+            actual = vm.uiState.pendingUndo,
+            message = "the offer is withdrawn after the countdown",
+        )
     }
 
     @Test
     fun duplicateGoesInTheRowBelow() {
         val vm = vm()
-        vm.duplicate(tasks[1].id)
-        val copy = vm.uiState.tasks[2]
-        assertEquals(tasks[1].title, copy.title)
-        assertEquals(tasks[1].start, copy.start)
-        assertEquals(ScreenMode.Selected(copy.id), vm.uiState.mode)
+        vm.duplicate(id = tasks[1].id)
+        val duplicate = vm.uiState.tasks[2]
+        assertEquals(
+            expected = tasks[1].title,
+            actual = duplicate.title,
+        )
+        assertEquals(
+            expected = tasks[1].start,
+            actual = duplicate.start,
+        )
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = duplicate.id),
+            actual = vm.uiState.mode,
+        )
     }
 
     @Test
     fun undoWhileAddingKeepsTheDraftBetweenTheSameRows() {
         val vm = vm()
-        vm.delete(tasks[1].id)
-        vm.select(tasks[3].id)
-        vm.startCreate(now)
+        vm.delete(id = tasks[1].id)
+        vm.select(id = tasks[3].id)
+        vm.startCreate(around = now)
         vm.undoDelete()
-        assertTrue(vm.uiState.mode is ScreenMode.Editing, "undo doesn't close the sheet")
+        assertTrue(
+            actual = vm.uiState.mode is ScreenMode.Editing,
+            message = "undo doesn't close the sheet",
+        )
         val rows = vm.uiState.visibleTasks.map { it.id }
-        assertEquals(rows.indexOf(tasks[3].id) + 1, rows.indexOf(vm.uiState.editor!!.draft.id))
+        assertEquals(
+            expected = rows.indexOf(tasks[3].id) + 1,
+            actual = rows.indexOf(vm.uiState.editor!!.draft.id),
+        )
     }
 
     @Test
     fun deletingARowAboveTheDraftKeepsItsPlace() {
         val vm = vm()
-        vm.select(tasks[4].id)
-        vm.startCreate(now)
-        vm.delete(tasks[0].id)
+        vm.select(id = tasks[4].id)
+        vm.startCreate(around = now)
+        vm.delete(id = tasks[0].id)
         val rows = vm.uiState.visibleTasks.map { it.id }
-        assertEquals(rows.indexOf(tasks[4].id) + 1, rows.indexOf(vm.uiState.editor!!.draft.id))
+        assertEquals(
+            expected = rows.indexOf(tasks[4].id) + 1,
+            actual = rows.indexOf(vm.uiState.editor!!.draft.id),
+        )
     }
-
-    // Dragging
 
     @Test
     fun aMoveSnapsTicksAndCommitsOnDrop() {
         val vm = vm()
-        vm.startDrag(DragMode.Move, tasks[2], downViewportX = 100f)
-        assertEquals(tasks[2].id, vm.uiState.selectedId, "lifting a bar selects it")
-        vm.dragBy(72f, pxPerMs)
+        vm.startDrag(
+            mode = DragMode.Move,
+            task = tasks[2],
+            downViewportX = 100f,
+        )
+        assertEquals(
+            expected = tasks[2].id,
+            actual = vm.uiState.selectedId,
+            message = "lifting a bar selects it",
+        )
+        vm.dragBy(
+            dxPx = 72f,
+            pxPerMs = pxPerMs,
+        )
         val session = vm.uiState.session!!
-        assertEquals(tasks[2].start + 1.hours, session.preview.start)
+        assertEquals(
+            expected = tasks[2].start + 1.hours,
+            actual = session.preview.start,
+        )
         assertTrue(session.snapTicks > 0)
-        assertEquals(tasks[2], vm.uiState.tasks[2], "nothing is committed mid-drag")
-        assertEquals(DragOutcome.Committed, vm.endDrag())
-        assertEquals(tasks[2].start + 1.hours, vm.uiState.tasks[2].start)
-        assertEquals(ScreenMode.Selected(tasks[2].id), vm.uiState.mode)
+        assertEquals(
+            expected = tasks[2],
+            actual = vm.uiState.tasks[2],
+            message = "nothing is committed mid-drag",
+        )
+        assertEquals(
+            expected = DragOutcome.Committed,
+            actual = vm.endDrag(),
+        )
+        assertEquals(
+            expected = tasks[2].start + 1.hours,
+            actual = vm.uiState.tasks[2].start,
+        )
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = tasks[2].id),
+            actual = vm.uiState.mode,
+        )
     }
 
     @Test
     fun aDropThatChangedNothingAndACancelCommitNothing() {
         val vm = vm()
-        vm.startDrag(DragMode.ResizeEnd, tasks[1], 0f)
-        assertEquals(DragOutcome.Unchanged, vm.endDrag())
-        vm.startDrag(DragMode.Move, tasks[1], 0f)
-        vm.dragBy(200f, pxPerMs)
+        vm.startDrag(
+            mode = DragMode.ResizeEnd,
+            task = tasks[1],
+            downViewportX = 0f,
+        )
+        assertEquals(
+            expected = DragOutcome.Unchanged,
+            actual = vm.endDrag(),
+        )
+        vm.startDrag(
+            mode = DragMode.Move,
+            task = tasks[1],
+            downViewportX = 0f,
+        )
+        vm.dragBy(
+            dxPx = 200f,
+            pxPerMs = pxPerMs,
+        )
         vm.stepBack()
-        assertEquals(tasks, vm.uiState.tasks)
-        assertEquals(ScreenMode.Selected(tasks[1].id), vm.uiState.mode)
-        assertEquals(DragOutcome.None, vm.endDrag(), "lifting the finger after back does nothing")
+        assertEquals(
+            expected = tasks,
+            actual = vm.uiState.tasks,
+        )
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = tasks[1].id),
+            actual = vm.uiState.mode,
+        )
+        assertEquals(
+            expected = DragOutcome.None,
+            actual = vm.endDrag(),
+            message = "lifting the finger after back does nothing",
+        )
     }
 
     @Test
     fun drawingOpensTheSheetBelowTheRowItWasDrawnIn() {
         val vm = vm()
-        vm.startDraw(now, row = 0, downViewportX = 50f)
-        vm.dragBy(144f, pxPerMs)
-        assertEquals(DragOutcome.Drawn, vm.endDrag())
+        vm.startDraw(
+            at = now,
+            row = 0,
+            downViewportX = 50f,
+        )
+        vm.dragBy(
+            dxPx = 144f,
+            pxPerMs = pxPerMs,
+        )
+        assertEquals(
+            expected = DragOutcome.Drawn,
+            actual = vm.endDrag(),
+        )
         val editor = vm.uiState.editor!!
-        assertEquals(1, editor.index)
-        assertEquals(2.hours, editor.draft.duration)
+        assertEquals(
+            expected = 1,
+            actual = editor.index,
+        )
+        assertEquals(
+            expected = 2.hours,
+            actual = editor.draft.duration,
+        )
         vm.cancelEditor()
-        vm.startDraw(now, row = 99, downViewportX = 50f)
+        vm.startDraw(
+            at = now,
+            row = 99,
+            downViewportX = 50f,
+        )
         vm.cancelDrag()
-        assertEquals(ScreenMode.Idle, vm.uiState.mode, "a cancelled draw leaves nothing selected")
+        assertEquals(
+            expected = ScreenMode.Idle,
+            actual = vm.uiState.mode,
+            message = "a cancelled draw leaves nothing selected",
+        )
     }
 
     @Test
     fun noDragOrSelectionChangeUnderTheSheet() {
         val vm = vm()
-        vm.startEdit(tasks[5].id)
-        vm.startDrag(DragMode.Move, tasks[1], 0f)
-        vm.select(tasks[1].id)
-        assertEquals(tasks[5].id, (vm.uiState.mode as ScreenMode.Editing).editor.draft.id)
+        vm.startEdit(id = tasks[5].id)
+        vm.startDrag(
+            mode = DragMode.Move,
+            task = tasks[1],
+            downViewportX = 0f,
+        )
+        vm.select(id = tasks[1].id)
+        assertEquals(
+            expected = tasks[5].id,
+            actual = (vm.uiState.mode as ScreenMode.Editing).editor.draft.id,
+        )
     }
 
     @Test
     fun backStepsOutOneLayerAtATime() {
         val vm = vm()
-        vm.startEdit(tasks[0].id)
+        vm.startEdit(id = tasks[0].id)
         vm.stepBack()
-        assertEquals(ScreenMode.Selected(tasks[0].id), vm.uiState.mode)
+        assertEquals(
+            expected = ScreenMode.Selected(taskId = tasks[0].id),
+            actual = vm.uiState.mode,
+        )
         vm.stepBack()
-        assertEquals(ScreenMode.Idle, vm.uiState.mode)
+        assertEquals(
+            expected = ScreenMode.Idle,
+            actual = vm.uiState.mode,
+        )
     }
 
     @Test
     fun nudgeMovesByOneSnapStep() {
         val vm = vm()
-        vm.nudge(tasks[0].id, Nudge.Later)
-        assertEquals(tasks[0].start + 15.minutes, vm.uiState.tasks[0].start)
-        vm.nudge(tasks[0].id, Nudge.Extend)
-        assertEquals(tasks[0].duration + 15.minutes, vm.uiState.tasks[0].duration)
+        vm.nudge(
+            id = tasks[0].id,
+            nudge = Nudge.Later,
+        )
+        assertEquals(
+            expected = tasks[0].start + 15.minutes,
+            actual = vm.uiState.tasks[0].start,
+        )
+        vm.nudge(
+            id = tasks[0].id,
+            nudge = Nudge.Extend,
+        )
+        assertEquals(
+            expected = tasks[0].duration + 15.minutes,
+            actual = vm.uiState.tasks[0].duration,
+        )
     }
-
-    // The task sheet
 
     @Test
     fun theTitlePhaseDecidesWhenTheSheetIsCompact() {
         val vm = vm()
-        vm.startCreate(now)
-        assertTrue(vm.uiState.editor!!.compact, "a new task opens compact, before the keyboard arrives")
-        vm.onTitleFocusChanged(false)
-        assertTrue(vm.uiState.editor!!.compact, "the first-frame unfocused report is ignored")
-        vm.onTitleFocusChanged(true)
-        vm.onKeyboardChanged(true)
+        vm.startCreate(around = now)
+        assertTrue(
+            actual = vm.uiState.editor!!.compact,
+            message = "a new task opens compact, before the keyboard arrives",
+        )
+        vm.onTitleFocusChanged(focused = false)
+        assertTrue(
+            actual = vm.uiState.editor!!.compact,
+            message = "the first-frame unfocused report is ignored",
+        )
+        vm.onTitleFocusChanged(focused = true)
+        vm.onKeyboardChanged(up = true)
         assertTrue(vm.uiState.editor!!.compact)
-        vm.onKeyboardChanged(false)
-        assertFalse(vm.uiState.editor!!.compact, "the sheet expands once the keyboard has gone")
-        vm.togglePicker(PickerTarget.Start)
-        vm.onTitleFocusChanged(true)
-        assertNull(vm.uiState.editor!!.picker, "focusing the title closes the picker")
+        vm.onKeyboardChanged(up = false)
+        assertFalse(
+            actual = vm.uiState.editor!!.compact,
+            message = "the sheet expands once the keyboard has gone",
+        )
+        vm.togglePicker(target = PickerTarget.Start)
+        vm.onTitleFocusChanged(focused = true)
+        assertNull(
+            actual = vm.uiState.editor!!.picker,
+            message = "focusing the title closes the picker",
+        )
     }
 
     @Test
     fun theStartPickerMovesTheTaskAndKeepsItsLength() {
         val vm = vm()
-        vm.startEdit(tasks[0].id)
-        vm.togglePicker(PickerTarget.Start)
+        vm.startEdit(id = tasks[0].id)
+        vm.togglePicker(target = PickerTarget.Start)
         val picker = vm.uiState.picker!!
         assertTrue(picker.withWheel)
-        assertEquals(96, picker.options.size, "every quarter hour of the day")
-        vm.pickTime(tasks[0].start + 2.hours)
+        assertEquals(
+            expected = 96,
+            actual = picker.options.size,
+            message = "every quarter hour of the day",
+        )
+        vm.pickTime(time = tasks[0].start + 2.hours)
         val draft = vm.uiState.editor!!.draft
-        assertEquals(tasks[0].start + 2.hours, draft.start)
-        assertEquals(tasks[0].duration, draft.duration)
-        vm.togglePicker(PickerTarget.Start)
+        assertEquals(
+            expected = tasks[0].start + 2.hours,
+            actual = draft.start,
+        )
+        assertEquals(
+            expected = tasks[0].duration,
+            actual = draft.duration,
+        )
+        vm.togglePicker(target = PickerTarget.Start)
         assertNull(vm.uiState.picker)
     }
 
     @Test
     fun theCalendarPicksADayAndPagesWithinTheRange() {
         val vm = vm()
-        vm.startEdit(tasks[0].id)
-        vm.togglePicker(PickerTarget.End)
+        vm.startEdit(id = tasks[0].id)
+        vm.togglePicker(target = PickerTarget.End)
         vm.toggleCalendar()
         assertTrue(vm.uiState.picker!!.calendarOpen)
-        val endTime = tasks[0].end.toLocalDateTime(TimeZone.UTC).time
-        vm.pickDate(LocalDate(2026, 12, 3))
-        val picked = vm.uiState.editor!!.draft.end.toLocalDateTime(TimeZone.UTC)
-        assertEquals(LocalDate(2026, 12, 3), picked.date)
-        assertEquals(endTime, picked.time, "a new day keeps the time of day")
-        assertFalse(vm.uiState.picker!!.calendarOpen, "with a wheel, a pick goes back to it")
+        val endTime = tasks[0].end.toLocalDateTime(timeZone = TimeZone.UTC).time
+        val pickedDay = LocalDate(
+            year = 2026,
+            month = 12,
+            day = 3,
+        )
+        vm.pickDate(date = pickedDay)
+        val picked = vm.uiState.editor!!.draft.end.toLocalDateTime(timeZone = TimeZone.UTC)
+        assertEquals(
+            expected = pickedDay,
+            actual = picked.date,
+        )
+        assertEquals(
+            expected = endTime,
+            actual = picked.time,
+            message = "a new day keeps the time of day",
+        )
+        assertFalse(
+            actual = vm.uiState.picker!!.calendarOpen,
+            message = "with a wheel, a pick goes back to it",
+        )
 
         vm.toggleCalendar()
-        repeat(12) { vm.showMonth(1) }
+        repeat(12) { vm.showMonth(by = 1) }
         val last = vm.uiState.picker!!
         assertFalse(last.canShowNextMonth)
-        assertTrue(last.month <= LocalDate(last.allowed.endInclusive.year, last.allowed.endInclusive.month, 1))
+        assertTrue(last.month <= firstOfMonth(date = last.allowed.endInclusive))
     }
 
     @Test

@@ -11,41 +11,103 @@ import kotlin.time.Instant
 
 class TimeFormatTest {
 
-    private val origin = Instant.parse("2026-11-16T00:00:00Z")
-    private fun at(h: Int, m: Int = 0) = origin + 11.days + h.hours + m.minutes
+    private val origin = Instant.parse(input = "2026-11-16T00:00:00Z")
+    private fun at(hour: Int) = origin + 11.days + hour.hours
 
     @Test
     fun durationFormatting() {
-        assertEquals("2h 30m", TimeFormat.duration(150.minutes))
-        assertEquals("45m", TimeFormat.duration(45.minutes))
-        assertEquals("1d 6h", TimeFormat.duration(30.hours))
-        assertEquals("-1h 15m", TimeFormat.signedDuration((-75).minutes))
-        assertEquals("+45m", TimeFormat.signedDuration(45.minutes))
-        assertEquals("0m", TimeFormat.signedDuration(0.minutes))
+        assertEquals(
+            expected = "2h 30m",
+            actual = TimeFormat.duration(d = 150.minutes),
+        )
+        assertEquals(
+            expected = "45m",
+            actual = TimeFormat.duration(d = 45.minutes),
+        )
+        assertEquals(
+            expected = "1d 6h",
+            actual = TimeFormat.duration(d = 30.hours),
+        )
+        assertEquals(
+            expected = "-1h 15m",
+            actual = TimeFormat.signedDuration(d = (-75).minutes),
+        )
+        assertEquals(
+            expected = "+45m",
+            actual = TimeFormat.signedDuration(d = 45.minutes),
+        )
+        assertEquals(
+            expected = "0m",
+            actual = TimeFormat.signedDuration(d = 0.minutes),
+        )
     }
 
     @Test
     fun approxDurationForNowButton() {
-        assertEquals("1 minute", TimeFormat.approxDuration(10.seconds))
-        assertEquals("25 minutes", TimeFormat.approxDuration((-25).minutes))
-        assertEquals("3 hours", TimeFormat.approxDuration(2.hours + 40.minutes))
-        assertEquals("1 hour", TimeFormat.approxDuration(70.minutes))
-        assertEquals("4 days", TimeFormat.approxDuration(4.days + 3.hours))
+        assertEquals(
+            expected = "1 minute",
+            actual = TimeFormat.approxDuration(d = 10.seconds),
+        )
+        assertEquals(
+            expected = "25 minutes",
+            actual = TimeFormat.approxDuration(d = (-25).minutes),
+        )
+        assertEquals(
+            expected = "3 hours",
+            actual = TimeFormat.approxDuration(d = 2.hours + 40.minutes),
+        )
+        assertEquals(
+            expected = "1 hour",
+            actual = TimeFormat.approxDuration(d = 70.minutes),
+        )
+        assertEquals(
+            expected = "4 days",
+            actual = TimeFormat.approxDuration(d = 4.days + 3.hours),
+        )
     }
 
     @Test
     fun clockLabelAddsDayOnlyWhenItDiffers() {
         val zone = TimeZone.UTC
-        assertEquals("11:00", TimeFormat.clock(at(11), at(9), zone))
-        assertEquals("Sat 01:00", TimeFormat.clock(at(25), at(9), zone))
+        assertEquals(
+            expected = "11:00",
+            actual = TimeFormat.clock(
+                time = at(hour = 11),
+                reference = at(hour = 9),
+                zone = zone,
+            ),
+        )
+        assertEquals(
+            expected = "Sat 01:00",
+            actual = TimeFormat.clock(
+                time = at(hour = 25),
+                reference = at(hour = 9),
+                zone = zone,
+            ),
+        )
     }
 
     @Test
     fun snapLabels() {
-        assertEquals("15m", TimeFormat.snapChip(15.minutes))
-        assertEquals("1w", TimeFormat.snapChip(7.days))
-        assertEquals("Off", TimeFormat.snapChip(null))
-        assertEquals("15 min", TimeFormat.snapLong(15.minutes))
-        assertEquals("1 day", TimeFormat.snapLong(1.days))
+        assertEquals(
+            expected = "15m",
+            actual = TimeFormat.snapChip(step = 15.minutes),
+        )
+        assertEquals(
+            expected = "1w",
+            actual = TimeFormat.snapChip(step = 7.days),
+        )
+        assertEquals(
+            expected = "Off",
+            actual = TimeFormat.snapChip(step = null),
+        )
+        assertEquals(
+            expected = "15 min",
+            actual = TimeFormat.snapLong(step = 15.minutes),
+        )
+        assertEquals(
+            expected = "1 day",
+            actual = TimeFormat.snapLong(step = 1.days),
+        )
     }
 }

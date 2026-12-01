@@ -66,52 +66,75 @@ import com.deddyrumapea.scheduler.presentation.ui.theme.Radius
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import com.deddyrumapea.scheduler.presentation.ui.theme.elevation
 
-private val SegmentSpring = spring<Dp>(dampingRatio = 0.8f, stiffness = 600f)
 
-/** Segmented control: a sunken track with a surface thumb that slides with the snap spring. */
+private val SegmentSpring = spring<Dp>(
+    dampingRatio = 0.8f,
+    stiffness = 600f,
+)
+private val TouchTargetSize = 44.dp
+private val SegmentGap = 2.dp
+private val SliderTrackHeight = 4.dp
+private val SliderThumbSize = 24.dp
+private val UndoCountdownHeight = 2.dp
+
 @Composable
 fun <T> SegmentedControl(
     options: List<T>,
     selected: T,
     label: (T) -> String,
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    modifier: Modifier,
+    enabled: Boolean,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     BoxWithConstraints(
-        modifier
-            .height(44.dp)
-            .background(colors.sunken, RoundedCornerShape(Radius.Md))
-            .padding(4.dp)
+        modifier = modifier
+            .height(height = TouchTargetSize)
+            .background(
+                color = colors.sunken,
+                shape = RoundedCornerShape(size = Radius.Md),
+            )
+            .padding(all = 4.dp)
             .selectableGroup(),
     ) {
-        val gap = 2.dp
-        val segment = (maxWidth - gap * (options.size - 1)) / options.size
-        val index = options.indexOf(selected).coerceAtLeast(0)
-        val thumbX by animateDpAsState((segment + gap) * index, SegmentSpring)
-        Box(
-            Modifier
-                .offset(x = thumbX)
-                .width(segment)
-                .fillMaxHeight()
-                .elevation(Elevation.Low, RoundedCornerShape(Radius.Sm))
-                .background(colors.surface, RoundedCornerShape(Radius.Sm)),
+        val segmentWidth = (maxWidth - SegmentGap * (options.size - 1)) / options.size
+        val selectedIndex = options.indexOf(selected).coerceAtLeast(0)
+        val thumbX by animateDpAsState(
+            targetValue = (segmentWidth + SegmentGap) * selectedIndex,
+            animationSpec = SegmentSpring,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbX)
+                .width(width = segmentWidth)
+                .fillMaxHeight()
+                .elevation(
+                    level = Elevation.Low,
+                    shape = RoundedCornerShape(size = Radius.Sm),
+                )
+                .background(
+                    color = colors.surface,
+                    shape = RoundedCornerShape(size = Radius.Sm),
+                ),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(space = SegmentGap)) {
             options.forEach { option ->
                 val isSelected = option == selected
                 Box(
-                    Modifier
-                        .width(segment)
+                    modifier = Modifier
+                        .width(width = segmentWidth)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(Radius.Sm))
-                        .selectable(isSelected, enabled = enabled, role = Role.Tab) { onSelect(option) },
+                        .clip(shape = RoundedCornerShape(size = Radius.Sm))
+                        .selectable(
+                            selected = isSelected,
+                            enabled = enabled,
+                            role = Role.Tab,
+                        ) { onSelect(option) },
                     contentAlignment = Alignment.Center,
                 ) {
                     BasicText(
-                        label(option),
+                        text = label(option),
                         style = (if (isSelected) type.labelStrong else type.label)
                             .copy(color = if (isSelected) colors.ink else colors.ink2),
                     )
@@ -121,49 +144,81 @@ fun <T> SegmentedControl(
     }
 }
 
-/** 44 dp square icon button. */
 @Composable
-fun IconButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun IconButton(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
     Box(
-        modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(Radius.Md))
-            .clickable(role = Role.Button, onClickLabel = description, onClick = onClick)
+        modifier = modifier
+            .size(size = TouchTargetSize)
+            .clip(shape = RoundedCornerShape(size = Radius.Md))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = description,
+                onClick = onClick,
+            )
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        StrokeIcon(icon, colors.ink2)
+        StrokeIcon(
+            icon = icon,
+            tint = colors.ink2,
+            size = 22.dp,
+            modifier = Modifier,
+        )
     }
 }
 
-/** 44 dp text button. */
 @Composable
-fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, emphasis: Boolean = false) {
+fun TextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    emphasis: Boolean,
+) {
     val colors = SchedulerTheme.colors
     Box(
-        modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(Radius.Md))
-            .clickable(role = Role.Button, onClick = onClick)
+        modifier = modifier
+            .height(height = TouchTargetSize)
+            .clip(shape = RoundedCornerShape(size = Radius.Md))
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(text, style = SchedulerTheme.type.labelStrong.copy(color = if (emphasis) colors.accentInk else colors.ink2))
+        BasicText(
+            text = text,
+            style = SchedulerTheme.type.labelStrong.copy(color = if (emphasis) colors.accentInk else colors.ink2),
+        )
     }
 }
 
-/** The toolbar snap chip: tap cycles the step, long press opens the full sheet. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun SnapChip(label: String, onCycle: () -> Unit, onOpenSettings: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+fun SnapChip(
+    label: String,
+    onCycle: () -> Unit,
+    onOpenSettings: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
     Row(
-        modifier
-            .height(44.dp)
-            .clip(RoundedCornerShape(Radius.Md))
-            .background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(Radius.Md))
+        modifier = modifier
+            .height(height = TouchTargetSize)
+            .clip(shape = RoundedCornerShape(size = Radius.Md))
+            .background(color = colors.surface)
+            .border(
+                width = 1.dp,
+                color = colors.line,
+                shape = RoundedCornerShape(size = Radius.Md),
+            )
             .combinedClickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -175,253 +230,437 @@ fun SnapChip(label: String, onCycle: () -> Unit, onOpenSettings: () -> Unit, ena
             .semantics { contentDescription = "Snap $label" }
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = 8.dp),
     ) {
-        StrokeIcon(Icons.Magnet, colors.ink, size = 18.dp)
-        BasicText(label, style = SchedulerTheme.type.valueRegular.copy(color = colors.ink))
+        StrokeIcon(
+            icon = Icons.Magnet,
+            tint = colors.ink,
+            size = 18.dp,
+            modifier = Modifier,
+        )
+        BasicText(
+            text = label,
+            style = SchedulerTheme.type.valueRegular.copy(color = colors.ink),
+        )
     }
 }
 
-/** A selectable chip in a row of chips (snap interval in the sheet). */
 @Composable
-fun RowScope.ChoiceChip(label: String, selected: Boolean, mono: Boolean, onClick: () -> Unit) {
+fun RowScope.ChoiceChip(
+    label: String,
+    selected: Boolean,
+    mono: Boolean,
+    onClick: () -> Unit,
+) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val shape = RoundedCornerShape(Radius.Md)
+    val shape = RoundedCornerShape(size = Radius.Md)
     Box(
-        Modifier
-            .weight(1f)
-            .height(44.dp)
-            .clip(shape)
-            .then(if (selected) Modifier.background(colors.accent) else Modifier.border(1.dp, colors.line, shape))
-            .selectable(selected, role = Role.RadioButton, onClick = onClick),
+        modifier = Modifier
+            .weight(weight = 1f)
+            .height(height = TouchTargetSize)
+            .clip(shape = shape)
+            .then(
+                other = if (selected) {
+                    Modifier.background(color = colors.accent)
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = colors.line,
+                        shape = shape,
+                    )
+                },
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        val base = if (mono) (if (selected) type.value else type.valueRegular) else type.section
-        BasicText(label, style = base.copy(color = if (selected) colors.onAccent else colors.ink2))
+        val baseStyle = if (mono) (if (selected) type.value else type.valueRegular) else type.section
+        BasicText(
+            text = label,
+            style = baseStyle.copy(color = if (selected) colors.onAccent else colors.ink2),
+        )
     }
 }
 
-/** Floating zoom pill: minus, value (tap resets to 100%), plus. */
 @Composable
-fun ZoomPill(percent: Int, onZoomOut: () -> Unit, onReset: () -> Unit, onZoomIn: () -> Unit, modifier: Modifier = Modifier) {
+fun ZoomPill(
+    percent: Int,
+    onZoomOut: () -> Unit,
+    onReset: () -> Unit,
+    onZoomIn: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
     Row(
-        modifier
-            .height(48.dp)
-            .elevation(Elevation.Floating, CircleShape)
-            .background(colors.surface, CircleShape)
-            .border(1.dp, colors.line, CircleShape)
-            .padding(2.dp),
+        modifier = modifier
+            .height(height = 48.dp)
+            .elevation(
+                level = Elevation.Floating,
+                shape = CircleShape,
+            )
+            .background(
+                color = colors.surface,
+                shape = CircleShape,
+            )
+            .border(
+                width = 1.dp,
+                color = colors.line,
+                shape = CircleShape,
+            )
+            .padding(all = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RoundIcon(Icons.Minus, "Zoom out", onZoomOut)
+        RoundIcon(
+            icon = Icons.Minus,
+            description = "Zoom out",
+            onClick = onZoomOut,
+        )
         Box(
-            Modifier
+            modifier = Modifier
                 .widthIn(min = 52.dp)
-                .height(44.dp)
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = "Reset zoom", onClick = onReset),
+                .height(height = TouchTargetSize)
+                .clip(shape = CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Reset zoom",
+                    onClick = onReset,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText("$percent%", style = SchedulerTheme.type.valueRegular.copy(color = colors.ink, textAlign = TextAlign.Center))
+            BasicText(
+                text = "$percent%",
+                style = SchedulerTheme.type.valueRegular.copy(
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                ),
+            )
         }
-        RoundIcon(Icons.Plus, "Zoom in", onZoomIn)
+        RoundIcon(
+            icon = Icons.Plus,
+            description = "Zoom in",
+            onClick = onZoomIn,
+        )
     }
 }
 
 @Composable
-private fun RoundIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+private fun RoundIcon(
+    icon: ImageVector,
+    description: String,
+    onClick: () -> Unit,
+) {
     Box(
-        Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier
+            .size(size = TouchTargetSize)
+            .clip(shape = CircleShape)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
-        StrokeIcon(icon, SchedulerTheme.colors.ink2, size = 20.dp)
+        StrokeIcon(
+            icon = icon,
+            tint = SchedulerTheme.colors.ink2,
+            size = 20.dp,
+            modifier = Modifier,
+        )
     }
 }
 
-/** New task button. 56 dp square, radius 18. */
 @Composable
-fun NewTaskButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun NewTaskButton(
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(size = 18.dp)
     Box(
-        modifier
-            .size(56.dp)
-            .elevation(Elevation.Floating, shape)
-            .clip(shape)
-            .background(colors.accent)
-            .clickable(role = Role.Button, onClick = onClick)
+        modifier = modifier
+            .size(size = 56.dp)
+            .elevation(
+                level = Elevation.Floating,
+                shape = shape,
+            )
+            .clip(shape = shape)
+            .background(color = colors.accent)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = "New task" },
         contentAlignment = Alignment.Center,
     ) {
-        StrokeIcon(Icons.Add, colors.onAccent, size = 24.dp)
+        StrokeIcon(
+            icon = Icons.Add,
+            tint = colors.onAccent,
+            size = 24.dp,
+            modifier = Modifier,
+        )
     }
 }
 
-/** Primary button, 52 tall, radius 16. One per surface. */
+/** One per surface. */
 @Composable
-fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun PrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
     Box(
-        modifier
+        modifier = modifier
             .fillMaxWidth()
-            .height(52.dp)
-            .clip(RoundedCornerShape(Radius.Lg))
-            .background(colors.accent)
-            .clickable(role = Role.Button, onClick = onClick),
+            .height(height = 52.dp)
+            .clip(shape = RoundedCornerShape(size = Radius.Lg))
+            .background(color = colors.accent)
+            .clickable(
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(text, style = SchedulerTheme.type.action.copy(color = colors.onAccent))
+        BasicText(
+            text = text,
+            style = SchedulerTheme.type.action.copy(color = colors.onAccent),
+        )
     }
 }
 
-/** The bottom toast shown while dragging: "Snapping to 15 min". */
 @Composable
-fun Toast(text: String, modifier: Modifier = Modifier) {
+fun Toast(
+    text: String,
+    modifier: Modifier,
+) {
     val colors = SchedulerTheme.colors
     Row(
-        modifier
-            .height(44.dp)
-            .elevation(Elevation.Floating, CircleShape)
-            .background(colors.surface, CircleShape)
-            .border(1.dp, colors.line, CircleShape)
-            .padding(start = 14.dp, end = 18.dp),
+        modifier = modifier
+            .height(height = TouchTargetSize)
+            .elevation(
+                level = Elevation.Floating,
+                shape = CircleShape,
+            )
+            .background(
+                color = colors.surface,
+                shape = CircleShape,
+            )
+            .border(
+                width = 1.dp,
+                color = colors.line,
+                shape = CircleShape,
+            )
+            .padding(
+                start = 14.dp,
+                end = 18.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(space = 10.dp),
     ) {
-        StrokeIcon(Icons.Magnet, colors.accentInk, size = 18.dp)
-        BasicText(text, style = SchedulerTheme.type.label.copy(color = colors.ink))
+        StrokeIcon(
+            icon = Icons.Magnet,
+            tint = colors.accentInk,
+            size = 18.dp,
+            modifier = Modifier,
+        )
+        BasicText(
+            text = text,
+            style = SchedulerTheme.type.label.copy(color = colors.ink),
+        )
     }
 }
 
-/**
- * The zoom slider: a 4 dp track and a 24 dp thumb. Drawn by hand to match the design, with
- * slider semantics so screen readers can still adjust it.
- */
+/** Drawn by hand to match the design, with slider semantics so screen readers can still adjust it. */
 @Composable
 fun ZoomSlider(
     value: Float,
     range: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
     description: String,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
-    val onChange by rememberUpdatedState(onValueChange)
+    val onChange by rememberUpdatedState(newValue = onValueChange)
     val fraction = ((value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
     BoxWithConstraints(
-        modifier
-            .height(44.dp)
+        modifier = modifier
+            .height(height = TouchTargetSize)
             .semantics {
                 contentDescription = description
-                progressBarRangeInfo = ProgressBarRangeInfo(value, range)
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = value,
+                    range = range,
+                )
                 setProgress { onValueChange(it.coerceIn(range)); true }
             }
-            .pointerInput(range) {
+            .pointerInput(key1 = range) {
                 fun update(x: Float) {
-                    val f = (x / size.width).coerceIn(0f, 1f)
-                    onChange(range.start + f * (range.endInclusive - range.start))
+                    val positionFraction = (x / size.width).coerceIn(0f, 1f)
+                    onChange(range.start + positionFraction * (range.endInclusive - range.start))
                 }
-                detectTapGestures { update(it.x) }
+                detectTapGestures { update(x = it.x) }
             }
-            .pointerInput(range, "drag") {
+            .pointerInput(
+                key1 = range,
+                key2 = "drag",
+            ) {
                 detectHorizontalDragGestures { change, _ ->
                     change.consume()
-                    val f = (change.position.x / size.width).coerceIn(0f, 1f)
-                    onChange(range.start + f * (range.endInclusive - range.start))
+                    val positionFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                    onChange(range.start + positionFraction * (range.endInclusive - range.start))
                 }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(4.dp).background(colors.sunken, CircleShape))
-        Box(Modifier.width(maxWidth * fraction).height(4.dp).background(colors.accent, CircleShape))
         Box(
-            Modifier
-                .offset(x = maxWidth * fraction - 12.dp)
-                .size(24.dp)
-                .elevation(Elevation.Low, CircleShape)
-                .background(colors.surface, CircleShape)
-                .border(2.dp, colors.accent, CircleShape),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(height = SliderTrackHeight)
+                .background(
+                    color = colors.sunken,
+                    shape = CircleShape,
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .width(width = maxWidth * fraction)
+                .height(height = SliderTrackHeight)
+                .background(
+                    color = colors.accent,
+                    shape = CircleShape,
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = maxWidth * fraction - SliderThumbSize / 2)
+                .size(size = SliderThumbSize)
+                .elevation(
+                    level = Elevation.Low,
+                    shape = CircleShape,
+                )
+                .background(
+                    color = colors.surface,
+                    shape = CircleShape,
+                )
+                .border(
+                    width = 2.dp,
+                    color = colors.accent,
+                    shape = CircleShape,
+                ),
         )
     }
 }
 
-/**
- * "Deleted "Lunch"" with Undo, instead of a confirm dialog. A line along the bottom counts down
- * the 5 seconds it stays; after that the deletion is final.
- */
+/** Shown instead of a confirm dialog. Once the countdown ends the deletion is final. */
 @Composable
 fun UndoBar(
     deleted: DeletedTask?,
     onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    val last = rememberLastNonNull(deleted)
-    val remaining = remember { Animatable(1f) }
+    val lastDeleted = rememberLastNonNull(value = deleted)
+    val remaining = remember { Animatable(initialValue = 1f) }
     // Only the countdown line runs here. The view model owns the timer that withdraws the offer.
-    LaunchedEffect(deleted) {
+    LaunchedEffect(key1 = deleted) {
         if (deleted == null) return@LaunchedEffect
-        remaining.snapTo(1f)
-        remaining.animateTo(0f, tween(UndoMillis, easing = LinearEasing))
+        remaining.snapTo(targetValue = 1f)
+        remaining.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = UndoMillis,
+                easing = LinearEasing,
+            ),
+        )
     }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(size = 14.dp)
     AnimatedVisibility(
         visible = deleted != null,
-        enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-        exit = fadeOut(tween(150)),
+        enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
+            slideInVertically(animationSpec = tween(durationMillis = 220)) { it / 2 },
+        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
         modifier = modifier,
     ) {
-        val d = last ?: return@AnimatedVisibility
+        val shownDeletion = lastDeleted ?: return@AnimatedVisibility
         Box(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp)
-                .elevation(Elevation.Floating, shape)
-                .clip(shape)
-                .background(colors.ink)
+                .height(height = 52.dp)
+                .elevation(
+                    level = Elevation.Floating,
+                    shape = shape,
+                )
+                .clip(shape = shape)
+                .background(color = colors.ink)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         ) {
             Row(
-                Modifier.fillMaxSize().padding(start = 16.dp, end = 6.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 16.dp,
+                        end = 6.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BasicText(
-                    "Deleted \"${d.task.title}\"",
+                    text = "Deleted \"${shownDeletion.task.title}\"",
                     style = type.label.copy(color = colors.surface),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(weight = 1f),
                 )
                 Box(
-                    Modifier
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onUndo)
+                    modifier = Modifier
+                        .height(height = TouchTargetSize)
+                        .clip(shape = RoundedCornerShape(size = 10.dp))
+                        .clickable(
+                            role = Role.Button,
+                            onClick = onUndo,
+                        )
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText("Undo", style = type.labelStrong.copy(color = colors.accentSoft, fontWeight = FontWeight.Bold))
+                    BasicText(
+                        text = "Undo",
+                        style = type.labelStrong.copy(
+                            color = colors.accentSoft,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
                 }
             }
-            // Countdown, inset so it reads as a line inside the bar rather than a broken edge.
+            // Inset so it reads as a line inside the bar rather than a broken edge.
             Box(
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 16.dp, end = 16.dp, bottom = 6.dp)
+                modifier = Modifier
+                    .align(alignment = Alignment.BottomStart)
+                    .padding(
+                        start = 16.dp,
+                        end = 16.dp,
+                        bottom = 6.dp,
+                    )
                     .fillMaxWidth()
-                    .height(2.dp)
-                    .background(colors.surface.copy(alpha = 0.16f), CircleShape),
+                    .height(height = UndoCountdownHeight)
+                    .background(
+                        color = colors.surface.copy(alpha = 0.16f),
+                        shape = CircleShape,
+                    ),
             ) {
-                Box(Modifier.fillMaxWidth(remaining.value).height(2.dp).background(colors.surface.copy(alpha = 0.6f), CircleShape))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction = remaining.value)
+                        .height(height = UndoCountdownHeight)
+                        .background(
+                            color = colors.surface.copy(alpha = 0.6f),
+                            shape = CircleShape,
+                        ),
+                )
             }
         }
     }
 }
-

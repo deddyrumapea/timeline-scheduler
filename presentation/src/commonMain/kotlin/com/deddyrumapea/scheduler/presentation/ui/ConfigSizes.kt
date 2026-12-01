@@ -17,5 +17,4 @@ val TimelineConfig.Companion.RowHeightCompact: Dp get() = RowHeightCompactDp.dp
 val TimelineConfig.Companion.RowHeightRegular: Dp get() = RowHeightRegularDp.dp
 val TimelineConfig.Companion.RowHeightRoomy: Dp get() = RowHeightRoomyDp.dp
 
-/** Below this row height the time range line inside a bar is hidden. */
 val TimelineConfig.Companion.RangeLineMinRowHeight: Dp get() = 52.dp

@@ -16,43 +16,77 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 /**
- * The math behind the sheet's Starts and Ends pickers: a date from the calendar and a time from
- * the wheel. Changing the start moves the task (its length stays), changing the end resizes it,
- * the same as dragging the bar or its end grip. Every result is snapped and kept inside the range.
+ * The math behind the sheet's Starts and Ends pickers. Changing the start moves the task (its
+ * length stays), changing the end resizes it, the same as dragging the bar or its end grip.
  */
 object SheetTimes {
 
-    /** Below this step the sheet shows a time wheel. At a day or more, the date is the whole choice. */
-    fun hasTimeWheel(step: Duration?): Boolean = wheelStep(step) < 1.days
+    /** At a day or more, the date is the whole choice and the sheet shows no time wheel. */
+    fun hasTimeWheel(step: Duration?): Boolean = wheelStep(step = step) < 1.days
 
-    /** Wheel spacing: the snap step, or five minutes with snapping off. */
     fun wheelStep(step: Duration?): Duration = step ?: FreeWheelStep
 
-    /** Every time on [date] at [step], from local midnight up to (not including) the next one. */
-    fun dayOptions(date: LocalDate, step: Duration, zone: TimeZone): List<Instant> {
-        val from = date.atStartOfDayIn(zone)
-        val until = date.plus(DatePeriod(days = 1)).atStartOfDayIn(zone)
-        return generateSequence(from) { it + step }.takeWhile { it < until }.toList()
+    /** From local midnight up to (not including) the next one. */
+    fun dayOptions(
+        date: LocalDate,
+        step: Duration,
+        zone: TimeZone,
+    ): List<Instant> {
+        val midnight = date.atStartOfDayIn(timeZone = zone)
+        val nextMidnight = date.plus(period = DatePeriod(days = 1)).atStartOfDayIn(timeZone = zone)
+        return generateSequence(seed = midnight) { it + step }
+            .takeWhile { it < nextMidnight }
+            .toList()
     }
 
     /** First and last calendar day the range touches. */
-    fun dates(range: TimeRange, zone: TimeZone): ClosedRange<LocalDate> =
-        range.start.toLocalDateTime(zone).date..(range.end - 1.milliseconds).toLocalDateTime(zone).date
-
-    /** [time] carried over to [date], keeping its local time of day. */
-    fun onDate(time: Instant, date: LocalDate, zone: TimeZone): Instant =
-        LocalDateTime(date, time.toLocalDateTime(zone).time).toInstant(zone)
-
-    /** A new start. The task keeps its length and stays inside [range]. */
-    fun withStart(start: Instant, end: Instant, newStart: Instant, step: Duration?, range: TimeRange): Pair<Instant, Instant> {
-        val length = end - start
-        val s = TimeMath.snap(newStart, step, range.start).coerceIn(range.start, maxOf(range.start, range.end - length))
-        return s to s + length
+    fun dates(
+        range: TimeRange,
+        zone: TimeZone,
+    ): ClosedRange<LocalDate> {
+        val lastInstant = range.end - 1.milliseconds
+        return range.start.toLocalDateTime(timeZone = zone).date..lastInstant.toLocalDateTime(timeZone = zone).date
     }
 
-    /** A new end, no earlier than the minimum length after the start and no later than the range. */
-    fun withEnd(start: Instant, newEnd: Instant, step: Duration?, range: TimeRange): Instant =
-        TimeMath.snap(newEnd, step, range.start).coerceIn(start + TimeMath.minDuration(step), range.end)
+    /** Keeps [time]'s local time of day. */
+    fun onDate(
+        time: Instant,
+        date: LocalDate,
+        zone: TimeZone,
+    ): Instant =
+        LocalDateTime(
+            date = date,
+            time = time.toLocalDateTime(timeZone = zone).time,
+        ).toInstant(timeZone = zone)
+
+    fun withStart(
+        start: Instant,
+        end: Instant,
+        newStart: Instant,
+        step: Duration?,
+        range: TimeRange,
+    ): Pair<Instant, Instant> {
+        val length = end - start
+        val latestStart = maxOf(range.start, range.end - length)
+        val snappedStart = TimeMath.snap(
+            time = newStart,
+            step = step,
+            origin = range.start,
+        ).coerceIn(range.start, latestStart)
+        return snappedStart to snappedStart + length
+    }
+
+    fun withEnd(
+        start: Instant,
+        newEnd: Instant,
+        step: Duration?,
+        range: TimeRange,
+    ): Instant =
+        TimeMath.snap(
+            time = newEnd,
+            step = step,
+            origin = range.start,
+        ).coerceIn(start + TimeMath.minDuration(step = step), range.end)
 
     private val FreeWheelStep: Duration = 5.minutes
 }

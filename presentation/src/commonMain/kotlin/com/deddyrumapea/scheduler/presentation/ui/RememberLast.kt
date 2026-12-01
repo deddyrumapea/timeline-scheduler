@@ -4,9 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
 /**
- * The latest non-null [value], kept after [value] turns null. Content that animates out (a sheet
- * sliding down, a bar fading, a pill folding away) keeps showing what it showed instead of going
- * blank on its first exit frame.
+ * Lets content that animates out keep showing what it showed instead of going blank on its first
+ * exit frame.
  *
  * The holder is not snapshot state on purpose: it is written during composition, and every
  * caller already recomposes when [value] changes.

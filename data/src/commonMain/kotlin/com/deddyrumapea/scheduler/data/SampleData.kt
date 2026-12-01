@@ -13,31 +13,134 @@ import kotlin.time.Instant
 /** What the very first launch starts with. */
 internal object SampleData {
 
+    private const val HoursBeforeCurrentHour = 2
+
     /**
-     * The design's sample day, shifted so it is always around "now": the block starts two hours
-     * before the current hour. That way the first launch always shows past, current and upcoming
-     * work no matter when the app is opened. A few tasks on other days give Day and Week content.
+     * The design's sample day is shifted to start shortly before the current hour, so the first
+     * launch always shows past, current and upcoming work no matter when the app is opened.
      */
-    fun tasks(now: Instant, zone: TimeZone): List<Task> {
-        val local = now.toLocalDateTime(zone)
-        val todayStart = local.date.atStartOfDayIn(zone)
-        val base = todayStart + (local.hour - 2).hours
-        fun at(hour: Double) = base + (hour * 60).toLong().minutes
-        fun day(offset: Int, hour: Int) = todayStart + offset.days + hour.hours
+    fun tasks(
+        now: Instant,
+        zone: TimeZone,
+    ): List<Task> {
+        val local = now.toLocalDateTime(timeZone = zone)
+        val todayStart = local.date.atStartOfDayIn(timeZone = zone)
+        val sampleDayStart = todayStart + (local.hour - HoursBeforeCurrentHour).hours
+        fun sampleHour(hour: Double) = sampleDayStart + (hour * 60).toLong().minutes
+        fun otherDay(
+            dayOffset: Int,
+            hour: Int,
+        ) = todayStart + dayOffset.days + hour.hours
 
         return listOf(
-            Task("t1", "Write-up outline", at(0.0), at(1.5), TaskHue.Slate),
-            Task("t2", "Design review", at(0.5), at(2.0), TaskHue.Indigo),
-            Task("t3", "Standup", at(2.0), at(2.25), TaskHue.Amber),
-            Task("t4", "API contract", at(1.25), at(3.75), TaskHue.Teal),
-            Task("t5", "Snap engine", at(2.5), at(5.0), TaskHue.Violet),
-            Task("t6", "Gesture QA", at(3.0), at(4.5), TaskHue.Rose),
-            Task("t7", "Lunch", at(4.0), at(5.0), TaskHue.Amber),
-            Task("t8", "Release cut", at(4.5), at(6.0), TaskHue.Indigo),
-            Task("t9", "Sprint planning", day(-1, 10), day(-1, 12), TaskHue.Teal),
-            Task("t10", "Accessibility pass", day(1, 9), day(1, 17), TaskHue.Violet),
-            Task("t11", "Team offsite", day(3, 9), day(4, 18), TaskHue.Rose),
-            Task("t12", "Beta rollout", day(6, 0), day(10, 0), TaskHue.Indigo),
+            Task(
+                id = "t1",
+                title = "Write-up outline",
+                start = sampleHour(hour = 0.0),
+                end = sampleHour(hour = 1.5),
+                hue = TaskHue.Slate,
+            ),
+            Task(
+                id = "t2",
+                title = "Design review",
+                start = sampleHour(hour = 0.5),
+                end = sampleHour(hour = 2.0),
+                hue = TaskHue.Indigo,
+            ),
+            Task(
+                id = "t3",
+                title = "Standup",
+                start = sampleHour(hour = 2.0),
+                end = sampleHour(hour = 2.25),
+                hue = TaskHue.Amber,
+            ),
+            Task(
+                id = "t4",
+                title = "API contract",
+                start = sampleHour(hour = 1.25),
+                end = sampleHour(hour = 3.75),
+                hue = TaskHue.Teal,
+            ),
+            Task(
+                id = "t5",
+                title = "Snap engine",
+                start = sampleHour(hour = 2.5),
+                end = sampleHour(hour = 5.0),
+                hue = TaskHue.Violet,
+            ),
+            Task(
+                id = "t6",
+                title = "Gesture QA",
+                start = sampleHour(hour = 3.0),
+                end = sampleHour(hour = 4.5),
+                hue = TaskHue.Rose,
+            ),
+            Task(
+                id = "t7",
+                title = "Lunch",
+                start = sampleHour(hour = 4.0),
+                end = sampleHour(hour = 5.0),
+                hue = TaskHue.Amber,
+            ),
+            Task(
+                id = "t8",
+                title = "Release cut",
+                start = sampleHour(hour = 4.5),
+                end = sampleHour(hour = 6.0),
+                hue = TaskHue.Indigo,
+            ),
+            Task(
+                id = "t9",
+                title = "Sprint planning",
+                start = otherDay(
+                    dayOffset = -1,
+                    hour = 10,
+                ),
+                end = otherDay(
+                    dayOffset = -1,
+                    hour = 12,
+                ),
+                hue = TaskHue.Teal,
+            ),
+            Task(
+                id = "t10",
+                title = "Accessibility pass",
+                start = otherDay(
+                    dayOffset = 1,
+                    hour = 9,
+                ),
+                end = otherDay(
+                    dayOffset = 1,
+                    hour = 17,
+                ),
+                hue = TaskHue.Violet,
+            ),
+            Task(
+                id = "t11",
+                title = "Team offsite",
+                start = otherDay(
+                    dayOffset = 3,
+                    hour = 9,
+                ),
+                end = otherDay(
+                    dayOffset = 4,
+                    hour = 18,
+                ),
+                hue = TaskHue.Rose,
+            ),
+            Task(
+                id = "t12",
+                title = "Beta rollout",
+                start = otherDay(
+                    dayOffset = 6,
+                    hour = 0,
+                ),
+                end = otherDay(
+                    dayOffset = 10,
+                    hour = 0,
+                ),
+                hue = TaskHue.Indigo,
+            ),
         )
     }
 }

@@ -44,27 +44,27 @@ class TimelineState(
     initialUnitWidth: Dp,
     private val density: Density,
 ) {
-    var scale by mutableStateOf(initialScale)
+    var scale by mutableStateOf(value = initialScale)
         private set
 
-    var unitWidth by mutableStateOf(initialUnitWidth)
+    var unitWidth by mutableStateOf(value = initialUnitWidth)
         private set
 
-    var scrollX by mutableFloatStateOf(0f)
+    var scrollX by mutableFloatStateOf(value = 0f)
         private set
 
-    var viewportWidth by mutableFloatStateOf(0f)
+    var viewportWidth by mutableFloatStateOf(value = 0f)
         private set
 
-    /** Height of the rows area, for keeping a draft row visible above the task sheet. */
-    var viewportHeight by mutableFloatStateOf(0f)
+    /** Read to keep a draft row visible above the task sheet. */
+    var viewportHeight by mutableFloatStateOf(value = 0f)
         internal set
 
-    private var positioned = false
+    private var hasInitialPosition = false
 
     val unitPx: Float get() = with(density) { unitWidth.toPx() }
 
-    /** Pixels per millisecond. Double, because the content is hundreds of thousands of pixels wide. */
+    /** Double, because the content is hundreds of thousands of pixels wide. */
     val pxPerMs: Double get() = unitPx.toDouble() / scale.unit.inWholeMilliseconds
 
     val contentWidth: Float get() = (range.length.inWholeMilliseconds * pxPerMs).toFloat()
@@ -78,59 +78,78 @@ class TimelineState(
 
     fun xToTime(contentX: Float): Instant = range.start + (contentX / pxPerMs).roundToLong().milliseconds
 
-    /** Time at a viewport x (0 is the left edge of the timeline). */
-    fun timeAtViewport(viewportX: Float): Instant = xToTime(scrollX + viewportX)
+    fun timeAtViewport(viewportX: Float): Instant = xToTime(contentX = scrollX + viewportX)
 
-    /** Moves the window and returns how far it actually moved (it stops at the range edges). */
+    /** Returns how far the window actually moved, since it stops at the range edges. */
     fun scrollBy(delta: Float): Float {
-        val target = (scrollX + delta).coerceIn(0f, maxScroll)
+        val target = clampScroll(x = scrollX + delta)
         val consumed = target - scrollX
         scrollX = target
         return consumed
     }
 
-    /** Fling-capable scrolling for `Modifier.scrollable`. */
-    val scrollableState = ScrollableState { delta -> scrollBy(delta) }
+    val scrollableState = ScrollableState { delta -> scrollBy(delta = delta) }
 
     /**
-     * Changes scale or zoom while keeping the time under [focalX] fixed on screen, which is what
-     * makes pinch feel anchored to the fingers. Buttons and the slider pass the viewport center.
+     * Keeps the time under [focalX] fixed on screen, which is what makes pinch feel anchored to the
+     * fingers.
      */
-    fun setGeometry(scale: TimeScale, unitWidth: Dp, focalX: Float = viewportWidth / 2f) {
-        val clamped = unitWidth.coerceIn(TimelineConfig.MinUnitWidth, TimelineConfig.MaxUnitWidth)
+    fun setGeometry(
+        scale: TimeScale,
+        unitWidth: Dp,
+        focalX: Float,
+    ) {
+        val clamped = unitWidth.coerceIn(
+            TimelineConfig.MinUnitWidth,
+            TimelineConfig.MaxUnitWidth,
+        )
         if (scale == this.scale && clamped == this.unitWidth) return
-        val focalTime = timeAtViewport(focalX)
+        val focalTime = timeAtViewport(viewportX = focalX)
         this.scale = scale
         this.unitWidth = clamped
-        scrollX = (timeToX(focalTime) - focalX).coerceIn(0f, maxScroll)
+        scrollX = clampScroll(x = timeToX(time = focalTime) - focalX)
     }
 
-    internal fun onViewportWidth(width: Float, now: Instant) {
+    internal fun onViewportWidth(
+        width: Float,
+        now: Instant,
+    ) {
         viewportWidth = width
-        if (!positioned && width > 0f) {
-            positioned = true
-            scrollX = (timeToX(now) - width * NowAnchor).coerceIn(0f, maxScroll)
+        if (!hasInitialPosition && width > 0f) {
+            hasInitialPosition = true
+            scrollX = clampScroll(x = timeToX(time = now) - width * NowAnchor)
         } else {
-            scrollX = scrollX.coerceIn(0f, maxScroll)
+            scrollX = clampScroll(x = scrollX)
         }
     }
 
     /**
-     * Brings [time] to [anchor] of the viewport with a critically damped spring. From more than
-     * three screens away it first jumps to one screen short, so weeks never blur past and the
-     * motion has the same length from anywhere.
+     * Brings [time] to [anchor] of the viewport with a critically damped spring. From far away it
+     * first jumps to one screen short, so weeks never blur past and the motion has the same length
+     * from anywhere.
      */
-    suspend fun animateTo(time: Instant, anchor: Float = NowAnchor) {
-        val target = (timeToX(time) - viewportWidth * anchor).coerceIn(0f, maxScroll)
+    suspend fun animateTo(
+        time: Instant,
+        anchor: Float,
+    ) {
+        val target = clampScroll(x = timeToX(time = time) - viewportWidth * anchor)
         val distance = target - scrollX
         if (abs(distance) > viewportWidth * FarScreens) {
-            scrollX = (target - sign(distance) * viewportWidth).coerceIn(0f, maxScroll)
+            scrollX = clampScroll(x = target - sign(distance) * viewportWidth)
         }
         scrollableState.animateScrollBy(
-            target - scrollX,
-            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessLow),
+            value = target - scrollX,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessLow,
+            ),
         )
     }
+
+    private fun clampScroll(x: Float): Float = x.coerceIn(
+        0f,
+        maxScroll,
+    )
 
     companion object {
         /** Where "now" sits in the viewport after launch or jump to now, as a fraction of its width. */
@@ -142,7 +161,20 @@ class TimelineState(
 }
 
 @Composable
-fun rememberTimelineState(range: TimeRange, config: TimelineConfig): TimelineState {
+fun rememberTimelineState(
+    range: TimeRange,
+    config: TimelineConfig,
+): TimelineState {
     val density = LocalDensity.current
-    return remember(range, density) { TimelineState(range, config.timeScale, config.unitWidth, density) }
+    return remember(
+        key1 = range,
+        key2 = density,
+    ) {
+        TimelineState(
+            range = range,
+            initialScale = config.timeScale,
+            initialUnitWidth = config.unitWidth,
+            density = density,
+        )
+    }
 }
