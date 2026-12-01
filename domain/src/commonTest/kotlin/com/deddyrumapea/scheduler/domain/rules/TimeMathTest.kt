@@ -266,4 +266,213 @@ class TimeMathTest {
             actual = config.withUnitWidth(widthDp = 144f).zoomPercent,
         )
     }
+
+    @Test
+    fun snapBeforeTheOriginRoundsToTheNearestEarlierStep() {
+        assertEquals(
+            expected = origin - 30.minutes,
+            actual = TimeMath.snap(
+                time = origin - 23.minutes,
+                step = 15.minutes,
+                calendarAlignedOrigin = origin,
+            ),
+        )
+        assertEquals(
+            expected = origin - 15.minutes,
+            actual = TimeMath.snap(
+                time = origin - 20.minutes,
+                step = 15.minutes,
+                calendarAlignedOrigin = origin,
+            ),
+        )
+    }
+
+    @Test
+    fun daySnapLinesUpWithTheOriginsMidnightNotUtcMidnight() {
+        val tokyoMondayMidnight = Instant.parse(input = "2026-11-22T15:00:00Z")
+        assertEquals(
+            expected = Instant.parse(input = "2026-11-25T15:00:00Z"),
+            actual = TimeMath.snap(
+                time = Instant.parse(input = "2026-11-25T14:00:00Z"),
+                step = 1.days,
+                calendarAlignedOrigin = tokyoMondayMidnight,
+            ),
+        )
+    }
+
+    @Test
+    fun snapOffKeepsOneMinuteAsTheMinimumLength() {
+        assertEquals(
+            expected = TimeMath.SnapOffCommitStep,
+            actual = TimeMath.minDuration(step = null),
+        )
+        assertEquals(
+            expected = 30.minutes,
+            actual = TimeMath.minDuration(step = 30.minutes),
+        )
+        val shortened = TimeMath.resizeEnd(
+            task = task,
+            delta = (-10).hours,
+            step = null,
+            range = range,
+        )
+        assertEquals(
+            expected = 1.minutes,
+            actual = shortened.task.duration,
+        )
+        assertTrue(actual = shortened.hitMinimum)
+    }
+
+    @Test
+    fun aNegativeMoveWithSnapOffLandsOnAWholeMinute() {
+        val moved = TimeMath.move(
+            task = task,
+            delta = (-100).seconds,
+            step = null,
+            range = range,
+        )
+        assertEquals(
+            expected = at(
+                hour = 9,
+                minute = 13,
+            ),
+            actual = moved.start,
+        )
+        assertEquals(
+            expected = task.duration,
+            actual = moved.duration,
+        )
+    }
+
+    @Test
+    fun moveStopsWithTheEndOnTheRangeEnd() {
+        val moved = TimeMath.move(
+            task = task,
+            delta = 100.days,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = range.end,
+            actual = moved.end,
+        )
+        assertEquals(
+            expected = task.duration,
+            actual = moved.duration,
+        )
+    }
+
+    @Test
+    fun resizingNeverLeavesTheRange() {
+        val grownEnd = TimeMath.resizeEnd(
+            task = task,
+            delta = 100.days,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = range.end,
+            actual = grownEnd.task.end,
+        )
+        assertFalse(actual = grownEnd.hitMinimum)
+        val grownStart = TimeMath.resizeStart(
+            task = task,
+            delta = (-100).days,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = range.start,
+            actual = grownStart.task.start,
+        )
+        assertEquals(
+            expected = task.end,
+            actual = grownStart.task.end,
+        )
+        assertFalse(actual = grownStart.hitMinimum)
+    }
+
+    @Test
+    fun resizingExactlyToOneStepDoesNotReportHittingTheMinimum() {
+        val resized = TimeMath.resizeEnd(
+            task = task,
+            delta = task.start + 15.minutes - task.end,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = 15.minutes,
+            actual = resized.task.duration,
+        )
+        assertFalse(actual = resized.hitMinimum)
+    }
+
+    @Test
+    fun resizeStartGrowsEarlierAndSnaps() {
+        val resized = TimeMath.resizeStart(
+            task = task,
+            delta = (-52).minutes,
+            step = 15.minutes,
+            range = range,
+        )
+        assertEquals(
+            expected = at(
+                hour = 8,
+                minute = 30,
+            ),
+            actual = resized.task.start,
+        )
+        assertEquals(
+            expected = task.end,
+            actual = resized.task.end,
+        )
+        assertFalse(actual = resized.hitMinimum)
+    }
+
+    @Test
+    fun drawingStopsAtTheRangeEdges() {
+        val nearStart = range.start + 1.hours
+        assertEquals(
+            expected = range.start to nearStart,
+            actual = TimeMath.draw(
+                snappedPressPoint = nearStart,
+                delta = (-5).days,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
+        val nearEnd = range.end - 1.hours
+        assertEquals(
+            expected = nearEnd to range.end,
+            actual = TimeMath.draw(
+                snappedPressPoint = nearEnd,
+                delta = 5.days,
+                step = 15.minutes,
+                range = range,
+            ),
+        )
+    }
+
+    @Test
+    fun drawingWithSnapOffIsAtLeastOneMinuteAndOnWholeMinutes() {
+        val anchor = at(hour = 11)
+        assertEquals(
+            expected = anchor to anchor + 1.minutes,
+            actual = TimeMath.draw(
+                snappedPressPoint = anchor,
+                delta = 10.seconds,
+                step = null,
+                range = range,
+            ),
+        )
+        assertEquals(
+            expected = anchor - 7.minutes to anchor,
+            actual = TimeMath.draw(
+                snappedPressPoint = anchor,
+                delta = (-7).minutes - 10.seconds,
+                step = null,
+                range = range,
+            ),
+        )
+    }
 }

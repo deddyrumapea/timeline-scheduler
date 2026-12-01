@@ -80,12 +80,14 @@ object SheetTimes {
         newEnd: Instant,
         step: Duration?,
         range: TimeSpan,
-    ): Instant =
-        TimeMath.snap(
+    ): Instant {
+        val shortestEndThatFitsInRange = minOf(start + TimeMath.minDuration(step = step), range.end)
+        return TimeMath.snap(
             time = newEnd,
             step = step,
             calendarAlignedOrigin = range.start,
-        ).coerceIn(start + TimeMath.minDuration(step = step), range.end)
+        ).coerceIn(shortestEndThatFitsInRange, range.end)
+    }
 
     private val OneDay: Duration = 1.days
     private val FreeWheelStep: Duration = 5.minutes
