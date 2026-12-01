@@ -1,5 +1,7 @@
 package com.deddyrumapea.scheduler.presentation.ui.components
 
+import androidx.compose.runtime.getValue
+import com.deddyrumapea.scheduler.presentation.state.UndoMillis
 import com.deddyrumapea.scheduler.presentation.ui.rememberLastNonNull
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -10,9 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -359,20 +358,18 @@ fun ZoomSlider(
 @Composable
 fun UndoBar(
     deleted: DeletedTask?,
-    onUndo: (DeletedTask) -> Unit,
-    onTimeout: () -> Unit,
+    onUndo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     val last = rememberLastNonNull(deleted)
     val remaining = remember { Animatable(1f) }
-    val timeout by rememberUpdatedState(onTimeout)
+    // Only the countdown line runs here. The view model owns the timer that withdraws the offer.
     LaunchedEffect(deleted) {
         if (deleted == null) return@LaunchedEffect
         remaining.snapTo(1f)
         remaining.animateTo(0f, tween(UndoMillis, easing = LinearEasing))
-        timeout()
     }
     val shape = RoundedCornerShape(14.dp)
     AnimatedVisibility(
@@ -406,7 +403,7 @@ fun UndoBar(
                     Modifier
                         .height(44.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = { onUndo(d) })
+                        .clickable(role = Role.Button, onClick = onUndo)
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -428,4 +425,3 @@ fun UndoBar(
     }
 }
 
-private const val UndoMillis = 5_000

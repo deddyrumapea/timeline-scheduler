@@ -1,5 +1,10 @@
 package com.deddyrumapea.scheduler.presentation.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.deddyrumapea.scheduler.presentation.state.ScreenMode
+import com.deddyrumapea.scheduler.presentation.state.DragSession
+import com.deddyrumapea.scheduler.presentation.state.DragMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -25,12 +30,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
@@ -39,7 +40,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideOutVertically
-import com.deddyrumapea.scheduler.presentation.state.DeletedTask
 import com.deddyrumapea.scheduler.presentation.ui.components.UndoBar
 import com.deddyrumapea.scheduler.presentation.ui.timeline.TaskActions
 import androidx.compose.ui.Alignment
@@ -70,15 +70,10 @@ import com.deddyrumapea.scheduler.presentation.ui.components.TextAction
 import com.deddyrumapea.scheduler.presentation.ui.components.Toast
 import com.deddyrumapea.scheduler.presentation.ui.components.ZoomPill
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
-import com.deddyrumapea.scheduler.presentation.ui.timeline.DragController
-import com.deddyrumapea.scheduler.presentation.ui.timeline.DragMode
-import com.deddyrumapea.scheduler.presentation.ui.timeline.DragSession
 import com.deddyrumapea.scheduler.presentation.ui.timeline.Timeline
 import com.deddyrumapea.scheduler.presentation.ui.timeline.rememberTimelineState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 
 private const val ZoomStep = 1.25f
 
@@ -101,22 +96,12 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     // Pinch updates the viewport first (around the fingers) and then config, so this is a no-op then.
     LaunchedEffect(config.timeScale, config.unitWidth) { timeline.setGeometry(config.timeScale, config.unitWidth) }
 
-    val drag = remember(timeline) {
-        DragController(
-            timeline = timeline,
-            snapStep = { viewModel.uiState.config.snap },
-            onSnapStep = { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) },
-        )
-    }
-    val session = drag.session
-    val mode = screenMode(ui.mode, session)
-    // Browsing: nothing in flight and no sheet. The floating buttons and the toolbar are live.
-    val browsing = mode is ScreenMode.Idle || mode is ScreenMode.Selected
-    val now by rememberNow()
-    val verticalScroll = rememberScrollState()
-    var showSettings by remember { mutableStateOf(false) }
+    val session = ui.session
+    val mode = ui.mode
+    val browsing = ui.browsing
+    val now = ui.now
     val editor = ui.editor
-    var deleted by remember { mutableStateOf<DeletedTask?>(null) }
+    val verticalScroll = rememberScrollState()
     var sheetHeight by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
 
@@ -138,34 +123,53 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         verticalScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
     }
 
-    /** After Add or Duplicate: show the selected row above the zoom pill and + button. */
-    fun revealSelected() {
-        scope.launch {
-            val ui = viewModel.uiState
-            revealRow(ui.tasks.indexOfFirst { it.id == ui.selectedId }, with(density) { 104.dp.toPx() })
-        }
+    // After Add or Duplicate the view model asks for the new row to be shown, clear of the zoom
+    // pill and the + button.
+    LaunchedEffect(ui.reveal) {
+        val request = ui.reveal ?: return@LaunchedEffect
+        revealRow(viewModel.uiState.tasks.indexOfFirst { it.id == request.taskId }, with(density) { 104.dp.toPx() })
+        viewModel.onRevealHandled(request)
     }
 
-    fun delete(id: String) {
-        viewModel.delete(id)?.let {
-            deleted = it
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-        }
+    // A light tick for every snap step a drag crosses.
+    LaunchedEffect(session?.snapTicks) {
+        if ((session?.snapTicks ?: 0) > 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
     }
 
-    val actions = remember(viewModel) {
+    val actions = remember(viewModel, timeline) {
         TaskActions(
             onSelect = viewModel::select,
-            onCommit = viewModel::commitTask,
             onEdit = viewModel::startEdit,
             onDuplicate = {
                 viewModel.duplicate(it)
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                revealSelected()
             },
-            onDelete = ::delete,
+            onDelete = { if (viewModel.delete(it)) haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
             onCycleHue = viewModel::cycleHue,
-            onDrawn = { start, end, row -> viewModel.startCreateDrawn(start, end, row) },
+            onNudge = viewModel::nudge,
+            onStartDrag = viewModel::startDrag,
+            onStartDraw = viewModel::startDraw,
+            // Pixels become time at the current zoom.
+            onDragBy = { viewModel.dragBy(it, timeline.pxPerMs) },
+            onAutoScrolled = { viewModel.autoScrolled(it, timeline.pxPerMs) },
+            onEndDrag = viewModel::endDrag,
+            onCancelDrag = viewModel::cancelDrag,
+        )
+    }
+    val sheetActions = remember(viewModel) {
+        TaskSheetActions(
+            onTitle = viewModel::setTitle,
+            onTitleFocus = viewModel::onTitleFocusChanged,
+            onKeyboard = viewModel::onKeyboardChanged,
+            onTogglePicker = viewModel::togglePicker,
+            onToggleCalendar = viewModel::toggleCalendar,
+            onShowMonth = viewModel::showMonth,
+            onPickDate = viewModel::pickDate,
+            onPickTime = viewModel::pickTime,
+            onHue = viewModel::setHue,
+            onSubmit = { if (viewModel.submitEditor()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) },
+            onCancel = viewModel::cancelEditor,
+            onDelete = { viewModel.uiState.editor?.let { if (viewModel.delete(it.draft.id)) haptics.performHapticFeedback(HapticFeedbackType.Confirm) } },
         )
     }
 
@@ -175,13 +179,8 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
     NavigationBackHandler(
         state = rememberNavigationEventState(NavigationEventInfo.None),
         isBackEnabled = mode != ScreenMode.Idle,
-        onBackCompleted = { stepBack(screenMode(viewModel.uiState.mode, drag.session), drag, viewModel) },
+        onBackCompleted = viewModel::stepBack,
     )
-
-    // A drag can't continue under the sheet: opening it ends any drag still in flight.
-    LaunchedEffect(mode is ScreenMode.Editing) {
-        if (mode is ScreenMode.Editing) drag.cancel()
-    }
 
     // Keep the draft's row visible above the sheet (and the keyboard, which grows the sheet).
     LaunchedEffect(editor?.draft?.id, sheetHeight, config.rowHeight) {
@@ -207,8 +206,8 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
             AppBar(
                 overline = TimeFormat.overline(now.toLocalDateTime(ui.timeZone).date),
                 mode = mode,
-                onSettings = { showSettings = true },
-                onCancel = { stepBack(mode, drag, viewModel) },
+                onSettings = viewModel::openSettings,
+                onCancel = viewModel::stepBack,
             )
             if (ui.storageUnavailable) {
                 BasicText(
@@ -237,7 +236,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 SnapChip(
                     label = TimeFormat.snapChip(config.snap),
                     onCycle = viewModel::cycleSnap,
-                    onOpenSettings = { showSettings = true },
+                    onOpenSettings = viewModel::openSettings,
                     enabled = browsing,
                 )
             }
@@ -245,7 +244,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
             Timeline(
                 state = timeline,
-                drag = drag,
+                session = session,
                 tasks = ui.visibleTasks,
                 config = config,
                 selectedId = ui.selectedId,
@@ -256,7 +255,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 actions = actions,
                 draft = editor?.draft,
                 draftIsNew = editor?.isNew == true,
-                exiting = deleted,
+                exiting = ui.pendingUndo,
                 onPinchZoom = viewModel::setUnitWidth,
                 onJumpToNow = { scope.launch { timeline.animateTo(now) } },
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -304,12 +303,8 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
         }
 
         UndoBar(
-            deleted = deleted,
-            onUndo = { d ->
-                viewModel.restore(d)
-                deleted = null
-            },
-            onTimeout = { deleted = null },
+            deleted = ui.pendingUndo,
+            onUndo = viewModel::undoDelete,
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 96.dp),
         )
 
@@ -324,30 +319,18 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
             lastEditor?.let { e ->
                 TaskSheet(
                     editor = e,
-                    open = editor != null,
-                    config = config,
-                    range = ui.range,
+                    picker = if (editor != null) ui.picker else null,
+                    withWheel = ui.timePickable,
+                    today = ui.today,
                     zone = ui.timeZone,
-                    onTitle = { title -> viewModel.updateDraft { copy(title = title) } },
-                    onTimes = { start, end -> viewModel.updateDraft { copy(start = start, end = end) } },
-                    onHue = { hue -> viewModel.updateDraft { copy(hue = hue) } },
-                    onSubmit = {
-                        if (viewModel.submitEditor()) {
-                            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-                            revealSelected()
-                        }
-                    },
-                    onCancel = viewModel::cancelEditor,
-                    onDelete = {
-                        viewModel.cancelEditor()
-                        delete(e.draft.id)
-                    },
+                    open = editor != null,
+                    actions = sheetActions,
                     modifier = Modifier.onSizeChanged { sheetHeight = it.height },
                 )
             }
         }
 
-        if (showSettings) {
+        if (ui.showSettings) {
             SettingsSheet(
                 config = config,
                 onTimeScale = viewModel::setTimeScale,
@@ -355,7 +338,7 @@ fun SchedulerScreen(viewModel: SchedulerViewModel) {
                 onSnap = viewModel::setSnap,
                 onRowHeight = viewModel::setRowHeight,
                 onReset = viewModel::resetConfig,
-                onDismiss = { showSettings = false },
+                onDismiss = viewModel::closeSettings,
             )
         }
     }
@@ -365,19 +348,6 @@ private fun dragToastText(session: DragSession, snap: kotlin.time.Duration?): St
     session.hitMinimum -> "Minimum length ${TimeFormat.snapLong(TimeMath.minDuration(snap))}"
     snap == null -> "Snap off, free drag"
     else -> "Snapping to ${TimeFormat.snapLong(snap)}"
-}
-
-/**
- * Back and the app bar's Cancel step out of the current mode: a drag is dropped where it started,
- * the sheet is cancelled, a selection is cleared. Idle has nothing to step out of.
- */
-private fun stepBack(mode: ScreenMode, drag: DragController, viewModel: SchedulerViewModel) {
-    when (mode) {
-        is ScreenMode.Dragging -> drag.cancel()
-        is ScreenMode.Editing -> viewModel.cancelEditor()
-        is ScreenMode.Selected -> viewModel.select(null)
-        ScreenMode.Idle -> Unit
-    }
 }
 
 @Composable
@@ -425,15 +395,5 @@ private fun AppBar(
             // A new task cancels from its sheet; an edit also cancels here.
             is ScreenMode.Editing -> if (!mode.editor.isNew) TextAction("Cancel", onCancel)
         }
-    }
-}
-
-/** Current time, ticking on each minute boundary so the now line and past states stay current. */
-@Composable
-private fun rememberNow() = produceState(Clock.System.now()) {
-    while (true) {
-        val current = Clock.System.now()
-        value = current
-        delay(60_000 - current.toEpochMilliseconds() % 60_000)
     }
 }

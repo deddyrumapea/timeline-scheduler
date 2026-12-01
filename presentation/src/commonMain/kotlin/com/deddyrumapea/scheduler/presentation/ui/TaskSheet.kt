@@ -1,5 +1,6 @@
 package com.deddyrumapea.scheduler.presentation.ui
 
+import androidx.compose.runtime.getValue
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -8,12 +9,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.rotate
-import com.deddyrumapea.scheduler.domain.timeline.SheetTimes
 import com.deddyrumapea.scheduler.presentation.ui.components.Icons
 import com.deddyrumapea.scheduler.presentation.ui.components.StrokeIcon
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -58,12 +57,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,11 +84,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.deddyrumapea.scheduler.domain.model.TaskHue
-import com.deddyrumapea.scheduler.domain.model.TimeRange
-import com.deddyrumapea.scheduler.domain.model.TimelineConfig
+import com.deddyrumapea.scheduler.presentation.state.PickerTarget
+import com.deddyrumapea.scheduler.presentation.state.PickerUi
 import com.deddyrumapea.scheduler.presentation.state.TaskEditor
 import com.deddyrumapea.scheduler.presentation.format.TimeFormat
-import com.deddyrumapea.scheduler.domain.timeline.TimeMath
 import com.deddyrumapea.scheduler.presentation.ui.components.PrimaryButton
 import com.deddyrumapea.scheduler.presentation.ui.components.TextAction
 import com.deddyrumapea.scheduler.presentation.ui.theme.Elevation
@@ -107,8 +102,6 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Instant
 
-private enum class Wheel { None, Start, End }
-
 private val SheetShape = RoundedCornerShape(topStart = Radius.Xl, topEnd = Radius.Xl)
 private val WheelRow = 44.dp
 
@@ -117,19 +110,31 @@ private val WheelRow = 44.dp
  * readable, and every change previews live on the draft bar. It rides above the keyboard, and
  * swiping the header down cancels.
  */
+/** Everything the task sheet can ask for. The view model answers each one. */
+class TaskSheetActions(
+    val onTitle: (String) -> Unit,
+    val onTitleFocus: (Boolean) -> Unit,
+    val onKeyboard: (Boolean) -> Unit,
+    val onTogglePicker: (PickerTarget) -> Unit,
+    val onToggleCalendar: () -> Unit,
+    val onShowMonth: (by: Int) -> Unit,
+    val onPickDate: (LocalDate) -> Unit,
+    val onPickTime: (Instant) -> Unit,
+    val onHue: (TaskHue) -> Unit,
+    val onSubmit: () -> Unit,
+    val onCancel: () -> Unit,
+    val onDelete: () -> Unit,
+)
+
 @Composable
 fun TaskSheet(
     editor: TaskEditor,
-    open: Boolean,
-    config: TimelineConfig,
-    range: TimeRange,
+    picker: PickerUi?,
+    withWheel: Boolean,
+    today: LocalDate,
     zone: TimeZone,
-    onTitle: (String) -> Unit,
-    onTimes: (start: Instant, end: Instant) -> Unit,
-    onHue: (TaskHue) -> Unit,
-    onSubmit: () -> Unit,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
+    open: Boolean,
+    actions: TaskSheetActions,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
@@ -138,15 +143,11 @@ fun TaskSheet(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    var wheel by remember(draft.id) { mutableStateOf(Wheel.None) }
-    // A new task's title is focused as the sheet opens, so treat it as focused from the first frame.
-    var titleFocused by remember(draft.id) { mutableStateOf(editor.isNew) }
-    var keyboardSeen by remember(draft.id) { mutableStateOf(false) }
     val dragOffset = remember { Animatable(0f) }
     // A swipe-down leaves the offset where the finger let go while the sheet slides out. Reopening
     // before that exit finishes reuses this composable, so start each opening from rest.
     LaunchedEffect(open) { if (open) dragOffset.snapTo(0f) }
-    val cancel by rememberUpdatedState(onCancel)
+    val cancel by rememberUpdatedState(actions.onCancel)
 
     Column(
         modifier
@@ -181,9 +182,9 @@ fun TaskSheet(
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 if (editor.isNew) {
-                    TextAction("Cancel", onCancel)
+                    TextAction("Cancel", actions.onCancel)
                 } else {
-                    DangerAction("Delete", onDelete)
+                    DangerAction("Delete", actions.onDelete)
                 }
             }
         }
@@ -192,25 +193,18 @@ fun TaskSheet(
             value = draft.title,
             autoFocus = editor.isNew,
             focusKey = draft.id,
-            onValueChange = onTitle,
-            onDone = { if (editor.canSubmit) onSubmit() },
-            onFocusChange = { focused ->
-                titleFocused = focused
-                if (focused) {
-                    wheel = Wheel.None
-                    keyboardSeen = false
-                }
-            },
+            onValueChange = actions.onTitle,
+            onDone = actions.onSubmit,
+            onFocusChange = actions.onTitleFocus,
         )
 
-        // While typing, the sheet shrinks to the title and a one-line time summary so the draft
-        // stays visible above the keyboard. Typing starts with title focus, not when the keyboard
-        // finally appears, so a new task opens compact instead of flashing the full sheet first.
-        // Once the keyboard has been up and goes away (back, or tapping the summary) the sheet
-        // expands again.
+        // While typing, the sheet shrinks to the title and a one-line summary so the draft stays
+        // visible above the keyboard. The view model decides when (TitleInput); this only reports
+        // the keyboard.
         val keyboardUp = WindowInsets.ime.getBottom(density) > 0
-        LaunchedEffect(keyboardUp) { if (keyboardUp) keyboardSeen = true }
-        val typing = keyboardUp || (titleFocused && !keyboardSeen)
+        val keyboard by rememberUpdatedState(actions.onKeyboard)
+        LaunchedEffect(keyboardUp) { keyboard(keyboardUp) }
+        val typing = editor.compact
         AnimatedVisibility(visible = typing, enter = fadeIn(), exit = ExitTransition.None) {
             Row(
                 Modifier
@@ -231,8 +225,6 @@ fun TaskSheet(
             }
         }
 
-        val withWheel = SheetTimes.hasTimeWheel(config.snap)
-        val today = remember { Clock.System.now() }.toLocalDateTime(zone).date
         // No exit animation: collapsing happens while the keyboard is rising, and a fading copy
         // of the full content would show below the compact sheet for a few frames.
         AnimatedVisibility(visible = !typing, enter = expandVertically() + fadeIn(), exit = ExitTransition.None) {
@@ -245,10 +237,10 @@ fun TaskSheet(
                     withTime = withWheel,
                     today = today,
                     zone = zone,
-                    open = wheel == Wheel.Start,
+                    open = editor.picker?.target == PickerTarget.Start,
                     onClick = {
                         focusManager.clearFocus()
-                        wheel = if (wheel == Wheel.Start) Wheel.None else Wheel.Start
+                        actions.onTogglePicker(PickerTarget.Start)
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -259,33 +251,21 @@ fun TaskSheet(
                     withTime = withWheel,
                     today = today,
                     zone = zone,
-                    open = wheel == Wheel.End,
+                    open = editor.picker?.target == PickerTarget.End,
                     onClick = {
                         focusManager.clearFocus()
-                        wheel = if (wheel == Wheel.End) Wheel.None else Wheel.End
+                        actions.onTogglePicker(PickerTarget.End)
                     },
                     modifier = Modifier.weight(1f),
                 )
             }
             AnimatedVisibility(
-                visible = wheel != Wheel.None,
+                visible = picker != null,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
                 // Keep showing the last picker while the panel collapses.
-                var shown by remember { mutableStateOf(Wheel.Start) }
-                if (wheel != Wheel.None) shown = wheel
-                TimePicker(
-                    editingEnd = shown == Wheel.End,
-                    draftId = draft.id,
-                    start = draft.start,
-                    end = draft.end,
-                    config = config,
-                    range = range,
-                    today = today,
-                    zone = zone,
-                    onTimes = onTimes,
-                )
+                rememberLastNonNull(picker)?.let { TimePicker(it, draft.id, today, zone, actions) }
             }
         }
 
@@ -302,7 +282,7 @@ fun TaskSheet(
                         Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .selectable(selected, role = Role.RadioButton) { onHue(hue) }
+                            .selectable(selected, role = Role.RadioButton) { actions.onHue(hue) }
                             .semantics { contentDescription = hue.name },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -319,7 +299,7 @@ fun TaskSheet(
         }
 
         Box(Modifier.alpha(if (editor.canSubmit) 1f else 0.4f)) {
-            PrimaryButton(if (editor.isNew) "Add task" else "Save", onClick = { if (editor.canSubmit) onSubmit() })
+            PrimaryButton(if (editor.isNew) "Add task" else "Save", onClick = actions.onSubmit)
         }
         }
         }
@@ -342,13 +322,7 @@ private fun TitleField(
     val focused by interaction.collectIsFocusedAsState()
     LaunchedEffect(focusKey) { if (autoFocus) focus.requestFocus() }
     val focusChange by rememberUpdatedState(onFocusChange)
-    // The field is unfocused on its first frame, before the focus request lands. Reporting that
-    // would briefly flip the sheet to its full layout, so only report a loss of real focus.
-    var hadFocus by remember(focusKey) { mutableStateOf(false) }
-    LaunchedEffect(focused) {
-        if (focused) hadFocus = true
-        if (focused || hadFocus) focusChange(focused)
-    }
+    LaunchedEffect(focused) { focusChange(focused) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         BasicText("Title", style = type.section.copy(color = colors.ink2))
         BasicTextField(
@@ -421,66 +395,36 @@ private fun TimeChip(
 /**
  * The open Starts or Ends picker: a date row that flips to a month calendar, and a wheel with
  * every time of that day. On a day or week grid there is no wheel, so the calendar shows alone.
- * Moving the start moves the task, its length kept. Moving the end resizes it.
+ * What it shows and what a pick does are decided by the view model.
  */
 @Composable
-private fun TimePicker(
-    editingEnd: Boolean,
-    draftId: String,
-    start: Instant,
-    end: Instant,
-    config: TimelineConfig,
-    range: TimeRange,
-    today: LocalDate,
-    zone: TimeZone,
-    onTimes: (start: Instant, end: Instant) -> Unit,
-) {
-    val withWheel = SheetTimes.hasTimeWheel(config.snap)
-    val value = if (editingEnd) end else start
-    val date = value.toLocalDateTime(zone).date
-    val allDates = remember(range, zone) { SheetTimes.dates(range, zone) }
-    val allowed = if (editingEnd) maxOf(allDates.start, start.toLocalDateTime(zone).date)..allDates.endInclusive else allDates
-    var calendarOpen by remember(editingEnd, draftId) { mutableStateOf(!withWheel) }
-
-    fun pick(time: Instant) {
-        if (editingEnd) onTimes(start, SheetTimes.withEnd(start, time, config.snap, range))
-        else SheetTimes.withStart(start, end, time, config.snap, range).let { (s, e) -> onTimes(s, e) }
-    }
-
+private fun TimePicker(picker: PickerUi, draftId: String, today: LocalDate, zone: TimeZone, actions: TaskSheetActions) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (withWheel) {
-            DateToggle(TimeFormat.relativeDate(date, today), open = calendarOpen) { calendarOpen = !calendarOpen }
+        if (picker.withWheel) {
+            DateToggle(TimeFormat.relativeDate(picker.date, today), open = picker.calendarOpen, onClick = actions.onToggleCalendar)
         }
         AnimatedContent(
-            targetState = calendarOpen,
+            targetState = picker.calendarOpen,
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = true) },
         ) { calendar ->
             if (calendar) {
                 MonthCalendar(
-                    selected = date,
+                    month = picker.month,
+                    selected = picker.date,
                     today = today,
-                    allowed = allowed,
-                    onPick = { picked ->
-                        pick(SheetTimes.onDate(value, picked, zone))
-                        if (withWheel) calendarOpen = false
-                    },
+                    allowed = picker.allowed,
+                    canShowPrevious = picker.canShowPreviousMonth,
+                    canShowNext = picker.canShowNextMonth,
+                    onShowMonth = actions.onShowMonth,
+                    onPick = actions.onPickDate,
                 )
             } else {
-                val length = end - start
-                val min = TimeMath.minDuration(config.snap)
-                // Built per day and kept while the wheel scrolls, so the list does not shift under it.
-                val options = remember(editingEnd, draftId, date, config.snap) {
-                    SheetTimes.dayOptions(date, SheetTimes.wheelStep(config.snap), zone).filter {
-                        if (editingEnd) it >= start + min && it <= range.end
-                        else it >= range.start && it + length <= range.end
-                    }
-                }
-                key(editingEnd, date) {
+                key(draftId, picker.target, picker.date) {
                     TimeWheel(
-                        options = options,
-                        selected = value,
+                        options = picker.options,
+                        selected = picker.value,
                         label = { TimeFormat.hhmm(it.toLocalDateTime(zone)) },
-                        onSelect = ::pick,
+                        onSelect = actions.onPickTime,
                     )
                 }
             }

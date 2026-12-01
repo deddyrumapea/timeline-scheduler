@@ -1,5 +1,8 @@
 package com.deddyrumapea.scheduler.presentation.ui.timeline
 
+import androidx.compose.runtime.getValue
+import com.deddyrumapea.scheduler.presentation.state.DragSession
+import com.deddyrumapea.scheduler.presentation.state.DragMode
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +26,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.deddyrumapea.scheduler.domain.model.Task
 import com.deddyrumapea.scheduler.presentation.format.TimeFormat
-import com.deddyrumapea.scheduler.domain.timeline.TimeMath
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerColors
 import com.deddyrumapea.scheduler.presentation.ui.theme.SchedulerTheme
 import kotlinx.datetime.TimeZone

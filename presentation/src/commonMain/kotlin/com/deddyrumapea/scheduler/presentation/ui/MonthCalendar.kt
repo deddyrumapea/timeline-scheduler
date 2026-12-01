@@ -10,7 +10,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,10 +21,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -54,21 +49,22 @@ private val WeekdayInitials = listOf("M", "T", "W", "T", "F", "S", "S")
 /**
  * A month of days, Monday first, for the task sheet. The selected day is a filled accent circle,
  * today is ringed, and days outside [allowed] are faded and do nothing. The chevrons page months
- * with a short slide, and stop at the months [allowed] covers.
+ * with a short slide. The view model owns the month shown and where paging stops.
  */
 @Composable
 internal fun MonthCalendar(
+    month: LocalDate,
     selected: LocalDate,
     today: LocalDate,
     allowed: ClosedRange<LocalDate>,
+    canShowPrevious: Boolean,
+    canShowNext: Boolean,
+    onShowMonth: (by: Int) -> Unit,
     onPick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
-    var month by remember { mutableStateOf(firstOfMonth(selected)) }
-    val canBack = month > firstOfMonth(allowed.start)
-    val canForward = month < firstOfMonth(allowed.endInclusive)
 
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -77,8 +73,8 @@ internal fun MonthCalendar(
                 style = type.labelStrong.copy(color = colors.ink, fontSize = 15.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp).semantics { heading() },
             )
-            PageButton(Icons.ChevronLeft, "Previous month", canBack) { month = month.minus(DatePeriod(months = 1)) }
-            PageButton(Icons.ChevronRight, "Next month", canForward) { month = month.plus(DatePeriod(months = 1)) }
+            PageButton(Icons.ChevronLeft, "Previous month", canShowPrevious) { onShowMonth(-1) }
+            PageButton(Icons.ChevronRight, "Next month", canShowNext) { onShowMonth(1) }
         }
         Row(Modifier.fillMaxWidth().padding(bottom = 2.dp)) {
             WeekdayInitials.forEach {
@@ -175,4 +171,3 @@ private fun PageButton(icon: androidx.compose.ui.graphics.vector.ImageVector, de
     }
 }
 
-private fun firstOfMonth(date: LocalDate): LocalDate = LocalDate(date.year, date.month, 1)

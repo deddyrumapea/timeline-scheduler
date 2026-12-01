@@ -1,5 +1,7 @@
 package com.deddyrumapea.scheduler.presentation.ui.timeline
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.deddyrumapea.scheduler.presentation.ui.unitWidth
 import com.deddyrumapea.scheduler.presentation.ui.MinUnitWidth
 import com.deddyrumapea.scheduler.presentation.ui.MaxUnitWidth
@@ -9,11 +11,9 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
