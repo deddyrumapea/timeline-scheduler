@@ -1,7 +1,9 @@
 package com.deddyrumapea.scheduler.presentation.scheduler
 
+import androidx.compose.ui.unit.dp
 import com.deddyrumapea.scheduler.domain.model.Task
 import com.deddyrumapea.scheduler.domain.model.TaskHue
+import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import com.deddyrumapea.scheduler.domain.repository.Schedule
 import com.deddyrumapea.scheduler.domain.repository.ScheduleRepository
@@ -18,6 +20,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -25,6 +28,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -542,6 +546,182 @@ class SchedulerViewModelTest {
         assertTrue(vm.uiState.showSettings)
         vm.closeSettings()
         assertFalse(vm.uiState.showSettings)
+    }
+
+    @Test
+    fun configChangesAreClampedAndSaved() {
+        val vm = vm()
+        vm.setTimeScale(scale = TimeScale.Day)
+        assertEquals(
+            expected = TimelineConfig.defaultFor(scale = TimeScale.Day),
+            actual = vm.uiState.config,
+        )
+        assertEquals(
+            expected = vm.uiState.config,
+            actual = repository.saved.last().config,
+        )
+        vm.setUnitWidth(width = 500.dp)
+        vm.setRowHeight(height = 10.dp)
+        assertEquals(
+            expected = TimelineConfig.MaxUnitWidthDp,
+            actual = repository.saved.last().config.unitWidthDp,
+        )
+        assertEquals(
+            expected = TimelineConfig.RowHeightCompactDp,
+            actual = repository.saved.last().config.rowHeightDp,
+        )
+        vm.cycleSnap()
+        assertEquals(
+            expected = 6.hours,
+            actual = vm.uiState.config.snap,
+        )
+        vm.setSnap(step = null)
+        assertNull(vm.uiState.config.snap)
+        vm.resetConfig()
+        assertEquals(
+            expected = TimelineConfig.Default,
+            actual = repository.saved.last().config,
+        )
+    }
+
+    @Test
+    fun browsingAloneSavesNothing() {
+        val vm = vm()
+        vm.select(id = tasks[1].id)
+        vm.openSettings()
+        vm.startDrag(
+            mode = DragMode.Move,
+            task = tasks[1],
+            downViewportX = 0f,
+        )
+        vm.dragBy(
+            dxPx = 72f,
+            pxPerMs = defaultZoomPxPerMs,
+        )
+        vm.cancelDrag()
+        assertTrue(repository.saved.isEmpty())
+    }
+
+    @Test
+    fun nothingChangesBeforeTheScheduleHasLoaded() {
+        Dispatchers.setMain(dispatcher = StandardTestDispatcher())
+        val vm = vm()
+        assertFalse(vm.uiState.hasLoadedSchedule)
+        vm.select(id = tasks[0].id)
+        vm.startCreate(around = now)
+        vm.setTimeScale(scale = TimeScale.Week)
+        assertEquals(
+            expected = ScreenMode.Idle,
+            actual = vm.uiState.mode,
+        )
+        assertEquals(
+            expected = TimelineConfig.Default,
+            actual = vm.uiState.config,
+        )
+    }
+
+    @Test
+    fun aFailedSaveDoesNotStopLaterSaves() {
+        var attempts = 0
+        val saved = mutableListOf<Schedule>()
+        val flakyRepository = object : ScheduleRepository {
+            override suspend fun loadOrSeed(): Schedule = Schedule(
+                tasks = tasks,
+                config = TimelineConfig.Default,
+            )
+
+            override suspend fun save(schedule: Schedule) {
+                attempts++
+                if (attempts == 1) error("disk full")
+                saved += schedule
+            }
+        }
+        val vm = SchedulerViewModel(
+            repository = flakyRepository,
+            clock = clock,
+            timeZone = TimeZone.UTC,
+        )
+        vm.cycleHue(id = tasks[0].id)
+        vm.cycleHue(id = tasks[1].id)
+        assertEquals(
+            expected = 2,
+            actual = attempts,
+        )
+        assertEquals(
+            expected = vm.uiState.tasks,
+            actual = saved.single().tasks,
+        )
+    }
+
+    @Test
+    fun aSecondDeletionRestartsTheUndoCountdown() {
+        val vm = vm()
+        vm.delete(id = tasks[1].id)
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = UndoWindowMillis - 1_000L)
+        vm.delete(id = tasks[2].id)
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = UndoWindowMillis - 1_000L)
+        assertEquals(
+            expected = tasks[2],
+            actual = vm.uiState.undoableDeletion?.task,
+            message = "the first timer must not withdraw the second offer",
+        )
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = 2_000L)
+        assertNull(vm.uiState.undoableDeletion)
+    }
+
+    @Test
+    fun deletingAnUnknownTaskOrUndoingNothingChangesNothing() {
+        val vm = vm()
+        assertFalse(vm.delete(id = "missing"))
+        val before = vm.uiState
+        vm.undoDelete()
+        assertSame(
+            expected = before,
+            actual = vm.uiState,
+        )
+        vm.duplicate(id = "missing")
+        assertSame(
+            expected = before,
+            actual = vm.uiState,
+        )
+    }
+
+    @Test
+    fun anOlderRevealDoesNotClearANewerOne() {
+        val vm = vm()
+        vm.duplicate(id = tasks[0].id)
+        val first = assertNotNull(vm.uiState.reveal)
+        vm.duplicate(id = tasks[1].id)
+        val second = assertNotNull(vm.uiState.reveal)
+        vm.onRevealHandled(request = first)
+        assertEquals(
+            expected = second,
+            actual = vm.uiState.reveal,
+        )
+    }
+
+    @Test
+    fun theClockTicksOnEachMinuteBoundary() {
+        var current = Instant.parse(input = "2026-11-27T10:40:30Z")
+        val movingClock = object : Clock {
+            override fun now(): Instant = current
+        }
+        val vm = SchedulerViewModel(
+            repository = repository,
+            clock = movingClock,
+            timeZone = TimeZone.UTC,
+        )
+        current = Instant.parse(input = "2026-11-27T10:41:00Z")
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = 29_000L)
+        assertEquals(
+            expected = Instant.parse(input = "2026-11-27T10:40:30Z"),
+            actual = vm.uiState.now,
+        )
+        dispatcher.scheduler.advanceTimeBy(delayTimeMillis = 1_001L)
+        assertEquals(
+            expected = current,
+            actual = vm.uiState.now,
+        )
     }
 
     private companion object {

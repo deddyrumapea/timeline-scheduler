@@ -356,4 +356,97 @@ class DragRulesTest {
             ),
         )
     }
+
+    @Test
+    fun withSnapOffADrawSeedsOneMinuteOnAWholeMinute() {
+        val state = testUiState(
+            tasks = tasks,
+            mode = ScreenMode.Idle,
+            config = TimelineConfig.Default.withSnap(step = null),
+        )
+        val seeded = state.withDrawStarted(
+            at = Instant.parse(input = "2026-11-27T10:40:20Z"),
+            row = 0,
+            downViewportX = 0f,
+        ).session!!.preview
+        assertEquals(
+            expected = Instant.parse(input = "2026-11-27T10:40:00Z"),
+            actual = seeded.start,
+        )
+        assertEquals(
+            expected = 1.minutes,
+            actual = seeded.duration,
+        )
+    }
+
+    @Test
+    fun aResizeDropCommitsTheNewEdge() {
+        val end = idle()
+            .withBarDragStarted(
+                mode = DragMode.ResizeStart,
+                task = tasks[1],
+                downViewportX = 0f,
+            )
+            .withFingerDraggedBy(
+                dxPx = -36f,
+                pxPerMs = pxPerMsAtDefaultZoom,
+            )
+            .withDragEnded(newDraftId = "unused")
+        assertEquals(
+            expected = DragOutcome.Committed,
+            actual = end.outcome,
+        )
+        assertEquals(
+            expected = tasks[1].start - 30.minutes,
+            actual = end.state.tasks[1].start,
+        )
+        assertEquals(
+            expected = tasks[1].end,
+            actual = end.state.tasks[1].end,
+        )
+    }
+
+    @Test
+    fun nudgesStopAtTheMinimumLengthAndTheRangeEdges() {
+        val oneStepAtRangeStart = tasks[0].copy(
+            start = idle().range.start,
+            end = idle().range.start + 15.minutes,
+        )
+        val state = idle().copy(tasks = listOf(oneStepAtRangeStart))
+        val shortened = state.withNudged(
+            id = oneStepAtRangeStart.id,
+            nudge = AccessibilityNudge.Shorten,
+        ).tasks[0]
+        assertEquals(
+            expected = oneStepAtRangeStart,
+            actual = shortened,
+        )
+        val earlier = state.withNudged(
+            id = oneStepAtRangeStart.id,
+            nudge = AccessibilityNudge.Earlier,
+        ).tasks[0]
+        assertEquals(
+            expected = oneStepAtRangeStart,
+            actual = earlier,
+        )
+        val atRangeEnd = tasks[0].copy(
+            start = idle().range.end - 1.hours,
+            end = idle().range.end,
+        )
+        val endState = idle().copy(tasks = listOf(atRangeEnd))
+        assertEquals(
+            expected = atRangeEnd,
+            actual = endState.withNudged(
+                id = atRangeEnd.id,
+                nudge = AccessibilityNudge.Later,
+            ).tasks[0],
+        )
+        assertEquals(
+            expected = atRangeEnd,
+            actual = endState.withNudged(
+                id = atRangeEnd.id,
+                nudge = AccessibilityNudge.Extend,
+            ).tasks[0],
+        )
+    }
 }
