@@ -10,10 +10,10 @@ import com.deddyrumapea.scheduler.domain.model.TimeScale
 import com.deddyrumapea.scheduler.domain.model.TimelineConfig
 import com.deddyrumapea.scheduler.domain.repository.Schedule
 import com.deddyrumapea.scheduler.domain.repository.ScheduleRepository
-import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
 
 class RoomScheduleRepository(
     database: SchedulerDatabase,

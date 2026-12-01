@@ -1,0 +1,1019 @@
+package com.deddyrumapea.scheduler.presentation.timeline
+
+import androidx.compose.animation.core.SnapSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.deddyrumapea.scheduler.domain.model.Task
+import com.deddyrumapea.scheduler.domain.model.TaskHue
+import com.deddyrumapea.scheduler.domain.model.TimelineConfig
+import com.deddyrumapea.scheduler.presentation.common.RangeLineMinRowHeight
+import com.deddyrumapea.scheduler.presentation.common.TimeFormat
+import com.deddyrumapea.scheduler.presentation.common.rememberUntilExitFinishes
+import com.deddyrumapea.scheduler.presentation.common.rowHeight
+import com.deddyrumapea.scheduler.presentation.common.unitWidth
+import com.deddyrumapea.scheduler.presentation.designsystem.theme.Elevation
+import com.deddyrumapea.scheduler.presentation.designsystem.theme.SchedulerTheme
+import com.deddyrumapea.scheduler.presentation.designsystem.theme.elevation
+import com.deddyrumapea.scheduler.presentation.scheduler.AccessibilityNudge
+import com.deddyrumapea.scheduler.presentation.scheduler.DeletedTask
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+
+private val BarInset = 6.dp
+private val BarGap = 1.dp
+private val MinBarWidth = 3.dp
+private val GripTarget = 44.dp
+private val EdgeZone = 48.dp
+private val MaxAutoScrollSpeedPerSecond = 900.dp
+private val GridLineWidth = 1.dp
+private val NowLineWidth = 2.dp
+private val SnapGuideWidth = 2.dp
+private val SnapGuideDash = 6.dp
+private val SnapGuideGap = 4.dp
+private val ReadoutBarGap = 16.dp
+private val ReadoutEdgeMargin = 8.dp
+private const val LongPressMillis = 300L
+private const val RangeLineMaxFontScale = 1.3f
+private const val OffScreenNowLineAlpha = 0.35f
+private const val SnapGuideFadeInMillis = 90
+private const val SnapGuideFadeOutMillis = 150
+private const val NanosPerSecond = 1_000_000_000f
+private const val MillisPerMinute = 60_000
+private const val MaxGripOverlapOfBarWidth = 0.3f
+private const val NoHighlightedRow = -1
+private const val SelectedBarZIndex = 0.5f
+private const val NowLineZIndex = 1f
+private const val GhostBarZIndex = 1.5f
+private const val SnappedEdgeGuidesZIndex = 1.5f
+private const val LiftedBarZIndex = 2f
+private const val GripZIndex = 3f
+private const val DragReadoutZIndex = 4f
+private val SnapSpring = spring<Float>(
+    dampingRatio = 0.8f,
+    stiffness = 600f,
+)
+
+class TaskActions(
+    val onSelect: (String?) -> Unit,
+    val onEdit: (String) -> Unit,
+    val onDuplicate: (String) -> Unit,
+    val onDelete: (String) -> Unit,
+    val onCycleHue: (String) -> Unit,
+    val onNudge: (String, AccessibilityNudge) -> Unit,
+    val onStartBarDrag: (mode: DragMode, task: Task, downViewportX: Float) -> Unit,
+    val onStartDrawOnEmptyGrid: (timeUnderFinger: Instant, rowUnderFinger: Int, downViewportX: Float) -> Unit,
+    val onDragBy: (dxPx: Float) -> Unit,
+    val onAutoScrolled: (dxPx: Float) -> Unit,
+    val onEndDrag: () -> DragOutcome,
+    val onCancelDrag: () -> Unit,
+)
+
+@Composable
+fun Timeline(
+    state: TimelineState,
+    session: DragSession?,
+    tasks: List<Task>,
+    config: TimelineConfig,
+    selectedId: String?,
+    now: Instant,
+    zone: TimeZone,
+    verticalScroll: ScrollState,
+    bottomPadding: Dp,
+    actions: TaskActions,
+    draft: Task?,
+    draftIsNew: Boolean,
+    exiting: DeletedTask?,
+    onPinchZoom: (Dp) -> Unit,
+    onJumpToNow: () -> Unit,
+    modifier: Modifier,
+) {
+    val colors = SchedulerTheme.colors
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val currentSession by rememberUpdatedState(newValue = session)
+    val currentNow by rememberUpdatedState(newValue = now)
+    val select by rememberUpdatedState(newValue = actions.onSelect)
+    val currentActions by rememberUpdatedState(newValue = actions)
+    val currentDraft by rememberUpdatedState(newValue = draft)
+    val barsAndGridAcceptTouches = draft == null
+
+    EdgeAutoScroll(
+        state = state,
+        isDragRunning = session != null,
+        session = { currentSession },
+        onAutoScrolled = { currentActions.onAutoScrolled(it) },
+    )
+
+    val nowSide = rememberNowSide(
+        state = state,
+        now = { currentNow },
+    )
+
+    val baseConfig = LocalViewConfiguration.current
+    val viewConfig = remember(key1 = baseConfig) {
+        object : ViewConfiguration by baseConfig {
+            override val longPressTimeoutMillis: Long get() = LongPressMillis
+        }
+    }
+
+    CompositionLocalProvider(value = LocalViewConfiguration provides viewConfig) {
+        Column(modifier = modifier.background(color = colors.surface)) {
+            TimeAxisHeader(
+                state = state,
+                now = { currentNow },
+                zone = zone,
+                drag = { currentSession },
+                nowSide = nowSide,
+                onJumpToNow = onJumpToNow,
+                draft = { currentDraft },
+                modifier = Modifier,
+            )
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(weight = 1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .onSizeChanged {
+                        state.onViewportWidth(
+                            width = it.width.toFloat(),
+                            now = currentNow,
+                        )
+                        state.viewportHeight = it.height.toFloat()
+                    }
+                    .pinchToZoom(enabled = session == null) { zoom, focalX ->
+                        state.setGeometryAroundFocalX(
+                            scale = state.scale,
+                            unitWidth = state.unitWidth * zoom,
+                            focalX = focalX,
+                        )
+                        onPinchZoom(state.unitWidth)
+                    }
+                    .scrollable(
+                        state = state.scrollableState,
+                        orientation = Orientation.Horizontal,
+                        enabled = session == null,
+                        reverseDirection = true,
+                    ),
+            ) {
+                val rowHeight = config.rowHeight
+                val contentHeight = max(
+                    rowHeight * tasks.size + bottomPadding,
+                    maxHeight,
+                )
+                val showRange = rowHeight >= TimelineConfig.RangeLineMinRowHeight &&
+                    density.fontScale < RangeLineMaxFontScale
+
+                val viewportChunkIndex = rememberViewportChunkIndex(state = state)
+                val viewportWidth = state.viewportWidth
+                val composedSpanStartX = (viewportChunkIndex - 1) * viewportWidth
+                val composedSpanEndX = (viewportChunkIndex + 2) * viewportWidth
+                val composedTasks = tasks.withIndex().filter { (_, task) ->
+                    val isNearViewport = state.timeToContentX(time = task.end) >= composedSpanStartX &&
+                        state.timeToContentX(time = task.start) <= composedSpanEndX
+                    task.id == session?.original?.id || task.id == draft?.id || isNearViewport
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(
+                            state = verticalScroll,
+                            enabled = session == null,
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(height = contentHeight)
+                            .then(
+                                other = if (barsAndGridAcceptTouches) {
+                                    Modifier.onEmptyGridTap { select(null) }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                other = if (barsAndGridAcceptTouches) {
+                                    Modifier.longPressDragToDrawTask(
+                                        onStart = { x, y ->
+                                            val row = (y / with(density) { rowHeight.toPx() }).toInt().coerceAtLeast(0)
+                                            haptics.performHapticFeedback(hapticFeedbackType = HapticFeedbackType.LongPress)
+                                            currentActions.onStartDrawOnEmptyGrid(
+                                                state.timeAtViewport(viewportX = x),
+                                                row,
+                                                x,
+                                            )
+                                        },
+                                        onDrag = { dx -> currentActions.onDragBy(dx) },
+                                        onEnd = { currentActions.onEndDrag() },
+                                        onCancel = { currentActions.onCancelDrag() },
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .drawBehind {
+                                val unitPx = state.unitPx
+                                val scrollX = state.scrollX
+                                val rowPx = rowHeight.toPx()
+                                val lineWidth = GridLineWidth.toPx()
+                                val highlightRow = rowToTint(
+                                    tasks = tasks,
+                                    session = currentSession,
+                                    draft = currentDraft,
+                                    draftIsNew = draftIsNew,
+                                )
+                                if (highlightRow != NoHighlightedRow) {
+                                    drawRect(
+                                        color = colors.accentSoft.copy(alpha = 0.5f),
+                                        topLeft = Offset(
+                                            x = 0f,
+                                            y = highlightRow * rowPx,
+                                        ),
+                                        size = Size(
+                                            width = size.width,
+                                            height = rowPx,
+                                        ),
+                                    )
+                                }
+                                val visibleUnits = AxisMath.visibleUnits(
+                                    scrollX = scrollX,
+                                    viewportWidth = size.width,
+                                    unitPx = unitPx,
+                                    unitCount = state.unitCount,
+                                )
+                                for (unit in visibleUnits) {
+                                    drawRect(
+                                        color = colors.lineSoft,
+                                        topLeft = Offset(
+                                            x = unit * unitPx - scrollX,
+                                            y = 0f,
+                                        ),
+                                        size = Size(
+                                            width = lineWidth,
+                                            height = size.height,
+                                        ),
+                                    )
+                                }
+                                for (row in 1..tasks.size) {
+                                    drawRect(
+                                        color = colors.lineSoft,
+                                        topLeft = Offset(
+                                            x = 0f,
+                                            y = row * rowPx - lineWidth,
+                                        ),
+                                        size = Size(
+                                            width = size.width,
+                                            height = lineWidth,
+                                        ),
+                                    )
+                                }
+                            },
+                    ) {
+                        composedTasks.forEach { (row, task) ->
+                            key(task.id) {
+                                TimelineItem(
+                                    task = task,
+                                    row = row,
+                                    state = state,
+                                    activeSession = session,
+                                    config = config,
+                                    selected = task.id == selectedId,
+                                    isPast = task.end <= now,
+                                    showRange = showRange,
+                                    zone = zone,
+                                    actions = actions,
+                                    acceptsTouches = barsAndGridAcceptTouches,
+                                    isDraft = draftIsNew && task.id == draft?.id,
+                                    dimForDraft = draftIsNew && draft != null && task.id != draft.id,
+                                    onHaptic = { haptics.performHapticFeedback(hapticFeedbackType = it) },
+                                )
+                            }
+                        }
+                        session?.takeIf { it.mode == DragMode.Draw }?.let {
+                            TaskBeingDrawnPreview(
+                                session = it,
+                                state = state,
+                                rowHeight = rowHeight,
+                                zone = zone,
+                            )
+                        }
+                        exiting?.let {
+                            key(
+                                it.task.id,
+                                it.index,
+                            ) {
+                                ShrinkingDeletedBar(
+                                    deleted = it,
+                                    state = state,
+                                    rowHeight = rowHeight,
+                                )
+                            }
+                        }
+                        NowLine(state = state) { currentNow }
+                        SnappedEdgeGuides(
+                            state = state,
+                            session = session,
+                            liveSession = { currentSession },
+                        ) { currentDraft?.takeIf { draftIsNew } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberNowSide(
+    state: TimelineState,
+    now: () -> Instant,
+): NowSide {
+    val nowSide by remember(key1 = state) {
+        derivedStateOf {
+            val nowViewportX = state.timeToContentX(time = now()) - state.scrollX
+            when {
+                state.viewportWidth <= 0f -> NowSide.OnScreen
+                nowViewportX < 0f -> NowSide.Behind
+                nowViewportX > state.viewportWidth -> NowSide.Ahead
+                else -> NowSide.OnScreen
+            }
+        }
+    }
+    return nowSide
+}
+
+@Composable
+private fun rememberViewportChunkIndex(state: TimelineState): Int {
+    val viewportChunkIndex by remember(key1 = state) {
+        derivedStateOf {
+            val viewportWidth = state.viewportWidth
+            if (viewportWidth <= 0f) 0 else floor(state.scrollX / viewportWidth).toInt()
+        }
+    }
+    return viewportChunkIndex
+}
+
+private fun Modifier.onEmptyGridTap(onTap: () -> Unit): Modifier =
+    pointerInput(key1 = Unit) { detectTapGestures { onTap() } }
+
+private fun rowToTint(
+    tasks: List<Task>,
+    session: DragSession?,
+    draft: Task?,
+    draftIsNew: Boolean,
+): Int = when {
+    session?.mode == DragMode.Move -> tasks.indexOfFirst { it.id == session.original.id }
+    session?.mode == DragMode.Draw -> session.drawRow
+    session == null && draftIsNew && draft != null -> tasks.indexOfFirst { it.id == draft.id }
+    else -> NoHighlightedRow
+}
+
+@Composable
+private fun NowLine(
+    state: TimelineState,
+    now: () -> Instant,
+) {
+    val color = SchedulerTheme.colors.now
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(zIndex = NowLineZIndex)
+            .drawBehind {
+                val nowX = state.timeToContentX(time = now()) - state.scrollX
+                val lineWidth = NowLineWidth.toPx()
+                val lineSize = Size(
+                    width = lineWidth,
+                    height = size.height,
+                )
+                when {
+                    nowX < 0f -> drawRect(
+                        color = color.copy(alpha = OffScreenNowLineAlpha),
+                        topLeft = Offset(
+                            x = 0f,
+                            y = 0f,
+                        ),
+                        size = lineSize,
+                    )
+                    nowX > size.width -> drawRect(
+                        color = color.copy(alpha = OffScreenNowLineAlpha),
+                        topLeft = Offset(
+                            x = size.width - lineWidth,
+                            y = 0f,
+                        ),
+                        size = lineSize,
+                    )
+                    else -> drawRect(
+                        color = color,
+                        topLeft = Offset(
+                            x = nowX - lineWidth / 2,
+                            y = 0f,
+                        ),
+                        size = lineSize,
+                    )
+                }
+            },
+    )
+}
+
+@Composable
+private fun SnappedEdgeGuides(
+    state: TimelineState,
+    session: DragSession?,
+    liveSession: () -> DragSession?,
+    draft: () -> Task?,
+) {
+    val accent = SchedulerTheme.colors.accent
+    val lastSession = rememberUntilExitFinishes(value = session)
+    val active = session != null || draft() != null
+    val alpha by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = if (active) SnapGuideFadeInMillis else SnapGuideFadeOutMillis),
+    )
+    Spacer(
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(zIndex = SnappedEdgeGuidesZIndex)
+            .drawBehind {
+                if (alpha == 0f) return@drawBehind
+                val lineWidth = SnapGuideWidth.toPx()
+                val dashEffect = PathEffect.dashPathEffect(
+                    intervals = floatArrayOf(
+                        SnapGuideDash.toPx(),
+                        SnapGuideGap.toPx(),
+                    ),
+                )
+                val currentDraft = draft()
+                val edges = when {
+                    liveSession() == null && currentDraft != null -> listOf(
+                        currentDraft.start,
+                        currentDraft.end,
+                    )
+                    lastSession == null -> emptyList()
+                    lastSession.mode == DragMode.ResizeStart -> listOf(lastSession.preview.start)
+                    lastSession.mode == DragMode.ResizeEnd -> listOf(lastSession.preview.end)
+                    else -> listOf(
+                        lastSession.preview.start,
+                        lastSession.preview.end,
+                    )
+                }
+                edges.forEach { edge ->
+                    val edgeX = state.timeToContentX(time = edge) - state.scrollX
+                    drawLine(
+                        color = accent.copy(alpha = alpha),
+                        start = Offset(
+                            x = edgeX,
+                            y = 0f,
+                        ),
+                        end = Offset(
+                            x = edgeX,
+                            y = size.height,
+                        ),
+                        strokeWidth = lineWidth,
+                        pathEffect = dashEffect,
+                    )
+                }
+            },
+    )
+}
+
+@Composable
+private fun EdgeAutoScroll(
+    state: TimelineState,
+    isDragRunning: Boolean,
+    session: () -> DragSession?,
+    onAutoScrolled: (scrolledPx: Float) -> Unit,
+) {
+    val density = LocalDensity.current
+    LaunchedEffect(key1 = isDragRunning) {
+        if (!isDragRunning) return@LaunchedEffect
+        val zonePx = with(density) { EdgeZone.toPx() }
+        val maxSpeedPx = with(density) { MaxAutoScrollSpeedPerSecond.toPx() }
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                val liveSession = session()
+                if (lastFrameNanos != 0L && liveSession != null && liveSession.fingerMoved) {
+                    val elapsedSeconds = (frameNanos - lastFrameNanos) / NanosPerSecond
+                    val signedDepth = signedDepthIntoEdgeZone(
+                        pointerX = liveSession.pointerViewportX,
+                        viewportWidth = state.viewportWidth,
+                        zonePx = zonePx,
+                    )
+                    if (signedDepth != 0f) {
+                        val scrolledPx = state.scrollByReturningConsumed(delta = signedDepth * maxSpeedPx * elapsedSeconds)
+                        if (scrolledPx != 0f) onAutoScrolled(scrolledPx)
+                    }
+                }
+                lastFrameNanos = frameNanos
+            }
+        }
+    }
+}
+
+private fun signedDepthIntoEdgeZone(
+    pointerX: Float,
+    viewportWidth: Float,
+    zonePx: Float,
+): Float = when {
+    pointerX < zonePx -> -(zonePx - pointerX) / zonePx
+    pointerX > viewportWidth - zonePx -> (pointerX - (viewportWidth - zonePx)) / zonePx
+    else -> 0f
+}.coerceIn(
+    -1f,
+    1f,
+)
+
+@Composable
+private fun TimelineItem(
+    task: Task,
+    row: Int,
+    state: TimelineState,
+    activeSession: DragSession?,
+    config: TimelineConfig,
+    selected: Boolean,
+    isPast: Boolean,
+    showRange: Boolean,
+    zone: TimeZone,
+    actions: TaskActions,
+    acceptsTouches: Boolean,
+    isDraft: Boolean,
+    dimForDraft: Boolean,
+    onHaptic: (HapticFeedbackType) -> Unit,
+) {
+    val density = LocalDensity.current
+    val anyDrag = activeSession != null
+    val session = activeSession?.takeIf { it.original.id == task.id }
+    val dragging = session != null
+    val target = session?.preview ?: task
+
+    val tracksFingerDirectly = dragging && config.snap == null
+    val edgeAnimationSpec = if (tracksFingerDirectly) SnapSpec() else SnapSpring
+    val startMinutesFromRangeStart by animateFloatAsState(
+        targetValue = minutesFromRangeStart(
+            state = state,
+            time = target.start,
+        ),
+        animationSpec = edgeAnimationSpec,
+    )
+    val endMinutesFromRangeStart by animateFloatAsState(
+        targetValue = minutesFromRangeStart(
+            state = state,
+            time = target.end,
+        ),
+        animationSpec = edgeAnimationSpec,
+    )
+
+    val pxPerMin = (state.pxPerMs * MillisPerMinute).toFloat()
+    val gap = with(density) { BarGap.toPx() }
+    val leftX = startMinutesFromRangeStart * pxPerMin + gap
+    val widthPx = (endMinutesFromRangeStart * pxPerMin - leftX - gap).coerceAtLeast(with(density) { MinBarWidth.toPx() })
+    val width = with(density) { widthPx.toDp() }
+    val barHeight = config.rowHeight - BarInset * 2
+    val springyRowTopPx by animateFloatAsState(
+        targetValue = with(density) { (config.rowHeight * row).toPx() },
+        animationSpec = SnapSpring,
+    )
+    val topPx = (springyRowTopPx + with(density) { BarInset.toPx() }).roundToInt()
+
+    var pressed by remember { mutableStateOf(value = false) }
+    val barState = when {
+        isDraft -> BarState.Draft
+        session?.mode == DragMode.Move -> BarState.Moving
+        session != null -> BarState.Resizing
+        selected -> BarState.Selected
+        pressed -> BarState.Pressed
+        else -> BarState.Rest
+    }
+
+    val currentTask by rememberUpdatedState(newValue = task)
+    val currentActions by rememberUpdatedState(newValue = actions)
+    val selectTask by rememberUpdatedState(newValue = actions.onSelect)
+    val range = TimeFormat.range(
+        start = target.start,
+        end = target.end,
+        zone = zone,
+    )
+
+    fun endDragAndConfirmIfCommitted() {
+        if (currentActions.onEndDrag() == DragOutcome.Committed) onHaptic(HapticFeedbackType.Confirm)
+    }
+
+    fun nudgeAction(
+        label: String,
+        nudge: AccessibilityNudge,
+    ) = CustomAccessibilityAction(label = label) {
+        actions.onNudge(
+            task.id,
+            nudge,
+        )
+        true
+    }
+
+    if (session?.mode == DragMode.Move) {
+        val ghostLeft = state.timeToContentX(time = session.original.start) + gap
+        val ghostWidth = with(density) { (state.timeToContentX(time = session.original.end) - ghostLeft - gap).toDp() }
+        LiftedBarOriginGhost(
+            hue = task.hue,
+            modifier = Modifier
+                .zIndex(zIndex = GhostBarZIndex)
+                .offset {
+                    IntOffset(
+                        x = (ghostLeft - state.scrollX).roundToInt(),
+                        y = topPx,
+                    )
+                }
+                .wrapContentSize(
+                    align = Alignment.TopStart,
+                    unbounded = true,
+                )
+                .size(
+                    width = ghostWidth,
+                    height = barHeight,
+                ),
+        )
+    }
+
+    TaskBar(
+        title = task.title,
+        range = range,
+        hue = if (isPast && !dragging && !isDraft && !(selected && !acceptsTouches)) TaskHue.Slate else task.hue,
+        width = width,
+        state = barState,
+        activeEdge = session?.mode,
+        showRange = showRange,
+        dimmed = (anyDrag && !dragging) || dimForDraft,
+        barScrolledOffStartPx = { (state.scrollX - leftX).roundToInt() },
+        modifier = Modifier
+            .zIndex(zIndex = if (dragging) LiftedBarZIndex else if (selected) SelectedBarZIndex else 0f)
+            .offset {
+                IntOffset(
+                    x = (leftX - state.scrollX).roundToInt(),
+                    y = topPx,
+                )
+            }
+            .wrapContentSize(
+                align = Alignment.TopStart,
+                unbounded = true,
+            )
+            .size(
+                width = width,
+                height = barHeight,
+            )
+            .semantics {
+                contentDescription = "${task.title}, $range"
+                this.selected = selected
+                onClick(label = "Select") { selectTask(task.id); true }
+                customActions = listOf(
+                    nudgeAction(
+                        label = "Move earlier",
+                        nudge = AccessibilityNudge.Earlier,
+                    ),
+                    nudgeAction(
+                        label = "Move later",
+                        nudge = AccessibilityNudge.Later,
+                    ),
+                    nudgeAction(
+                        label = "Extend",
+                        nudge = AccessibilityNudge.Extend,
+                    ),
+                    nudgeAction(
+                        label = "Shorten",
+                        nudge = AccessibilityNudge.Shorten,
+                    ),
+                    CustomAccessibilityAction(label = "Edit") { actions.onEdit(task.id); true },
+                    CustomAccessibilityAction(label = "Duplicate") { actions.onDuplicate(task.id); true },
+                    CustomAccessibilityAction(label = "Delete") { actions.onDelete(task.id); true },
+                )
+            }
+            .then(
+                other = if (!acceptsTouches) {
+                    Modifier
+                } else {
+                    Modifier
+                        .pointerInput(key1 = task.id) {
+                            detectTapGestures(
+                                onPress = {
+                                    pressed = true
+                                    tryAwaitRelease()
+                                    pressed = false
+                                },
+                                onTap = { selectTask(currentTask.id) },
+                            )
+                        }
+                        .pointerInput(
+                            key1 = task.id,
+                            key2 = "move",
+                        ) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { offset ->
+                                    pressed = false
+                                    onHaptic(HapticFeedbackType.LongPress)
+                                    val left = state.timeToContentX(time = currentTask.start) - state.scrollX
+                                    currentActions.onStartBarDrag(
+                                        DragMode.Move,
+                                        currentTask,
+                                        left + offset.x,
+                                    )
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    currentActions.onDragBy(amount.x)
+                                },
+                                onDragEnd = { endDragAndConfirmIfCommitted() },
+                                onDragCancel = { currentActions.onCancelDrag() },
+                            )
+                        }
+                },
+            ),
+    )
+
+    val showGrips = selected && acceptsTouches && (session == null || session.mode != DragMode.Move)
+    if (showGrips) {
+        val gripOverlapInsideBarPx = min(
+            with(density) { (GripTarget / 2).toPx() },
+            widthPx * MaxGripOverlapOfBarWidth,
+        )
+        val targetPx = with(density) { GripTarget.toPx() }
+        listOf(
+            DragMode.ResizeStart,
+            DragMode.ResizeEnd,
+        ).forEach { edge ->
+            key(edge) {
+                val edgeX = if (edge == DragMode.ResizeStart) leftX else leftX + widthPx
+                val gripLeft = gripLeftStraddlingEdge(
+                    edge = edge,
+                    edgeX = edgeX,
+                    targetPx = targetPx,
+                    overlapInsideBarPx = gripOverlapInsideBarPx,
+                )
+                val edgeInGrip = edgeX - gripLeft
+                val active = session?.mode == edge
+                val colors = SchedulerTheme.colors
+                Box(
+                    modifier = Modifier
+                        .zIndex(zIndex = GripZIndex)
+                        .offset {
+                            IntOffset(
+                                x = (gripLeft - state.scrollX).roundToInt(),
+                                y = topPx,
+                            )
+                        }
+                        .size(
+                            width = GripTarget,
+                            height = barHeight,
+                        )
+                        .semantics { contentDescription = if (edge == DragMode.ResizeStart) "Resize start" else "Resize end" }
+                        .drawBehind {
+                            if (active) {
+                                val haloRadius = (GripTarget / 2).toPx()
+                                val haloCenter = Offset(
+                                    x = edgeInGrip,
+                                    y = size.height / 2,
+                                )
+                                drawCircle(
+                                    color = colors.accentSoft.copy(alpha = 0.55f),
+                                    radius = haloRadius,
+                                    center = haloCenter,
+                                )
+                                drawCircle(
+                                    color = colors.accent.copy(alpha = 0.55f),
+                                    radius = haloRadius,
+                                    center = haloCenter,
+                                    style = Stroke(width = 2.dp.toPx()),
+                                )
+                            }
+                        }
+                        .pointerInput(
+                            key1 = task.id,
+                            key2 = edge,
+                        ) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { offset ->
+                                    onHaptic(HapticFeedbackType.GestureThresholdActivate)
+                                    val liveEdgeX = state.timeToContentX(
+                                        time = if (edge == DragMode.ResizeStart) currentTask.start else currentTask.end,
+                                    )
+                                    val gripViewportLeft = gripLeftStraddlingEdge(
+                                        edge = edge,
+                                        edgeX = liveEdgeX,
+                                        targetPx = targetPx,
+                                        overlapInsideBarPx = gripOverlapInsideBarPx,
+                                    ) - state.scrollX
+                                    currentActions.onStartBarDrag(
+                                        edge,
+                                        currentTask,
+                                        gripViewportLeft + offset.x,
+                                    )
+                                },
+                                onDragEnd = { endDragAndConfirmIfCommitted() },
+                                onDragCancel = { currentActions.onCancelDrag() },
+                                onHorizontalDrag = { change, dx ->
+                                    change.consume()
+                                    currentActions.onDragBy(dx)
+                                },
+                            )
+                        },
+                )
+            }
+        }
+    }
+
+    if (selected && acceptsTouches && !anyDrag) {
+        SelectionToolbar(
+            hue = task.hue,
+            centerX = { leftX + widthPx / 2 - state.scrollX },
+            viewportWidth = { state.viewportWidth },
+            barTop = topPx,
+            barHeightPx = with(density) { barHeight.roundToPx() },
+            onEdit = { actions.onEdit(task.id) },
+            onDuplicate = { actions.onDuplicate(task.id) },
+            onDelete = { actions.onDelete(task.id) },
+            onCycleHue = { actions.onCycleHue(task.id) },
+        )
+    }
+
+    if (session != null) {
+        DragReadout(
+            session = session,
+            centerX = { leftX + widthPx / 2 - state.scrollX },
+            viewportWidth = { state.viewportWidth },
+            barTop = topPx,
+            barHeightPx = with(density) { barHeight.roundToPx() },
+        )
+    }
+}
+
+private fun gripLeftStraddlingEdge(
+    edge: DragMode,
+    edgeX: Float,
+    targetPx: Float,
+    overlapInsideBarPx: Float,
+): Float = if (edge == DragMode.ResizeStart) edgeX - (targetPx - overlapInsideBarPx) else edgeX - overlapInsideBarPx
+
+private fun minutesFromRangeStart(
+    state: TimelineState,
+    time: Instant,
+): Float = ((time - state.range.start).inWholeMilliseconds / MillisPerMinute.toDouble()).toFloat()
+
+private class DragReadoutText(
+    val newValue: String,
+    val change: String,
+)
+
+private fun dragReadoutText(session: DragSession): DragReadoutText {
+    val preview = session.preview
+    val original = session.original
+    return when (session.mode) {
+        DragMode.Move -> DragReadoutText(
+            newValue = TimeFormat.signedDuration(d = preview.start - original.start),
+            change = "${TimeFormat.duration(d = preview.duration)} long",
+        )
+        else -> {
+            val durationChange = preview.duration - original.duration
+            DragReadoutText(
+                newValue = TimeFormat.duration(d = preview.duration),
+                change = when {
+                    durationChange.isPositive() -> "${TimeFormat.duration(d = durationChange)} longer"
+                    durationChange.isNegative() -> "${TimeFormat.duration(d = durationChange)} shorter"
+                    else -> "No change"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun DragReadout(
+    session: DragSession,
+    centerX: () -> Float,
+    viewportWidth: () -> Float,
+    barTop: Int,
+    barHeightPx: Int,
+) {
+    val colors = SchedulerTheme.colors
+    val type = SchedulerTheme.type
+    val readoutText = dragReadoutText(session = session)
+    val shape = RoundedCornerShape(size = 10.dp)
+    Row(
+        modifier = Modifier
+            .zIndex(zIndex = DragReadoutZIndex)
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints = Constraints())
+                layout(
+                    width = constraints.minWidth,
+                    height = constraints.minHeight,
+                ) {
+                    val margin = ReadoutEdgeMargin.roundToPx()
+                    val x = (centerX() - placeable.width / 2f).roundToInt()
+                        .coerceIn(
+                            margin,
+                            (viewportWidth() - placeable.width - margin).roundToInt().coerceAtLeast(margin),
+                        )
+                    val yAboveBar = barTop - ReadoutBarGap.roundToPx() - placeable.height
+                    val y = if (yAboveBar >= 0) yAboveBar else barTop + barHeightPx + ReadoutBarGap.roundToPx()
+                    placeable.place(
+                        x = x,
+                        y = y,
+                    )
+                }
+            }
+            .elevation(
+                level = Elevation.Floating,
+                shape = shape,
+            )
+            .background(
+                color = colors.ink,
+                shape = shape,
+            )
+            .height(height = 32.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(
+            text = readoutText.newValue,
+            style = type.value.copy(
+                fontSize = 12.sp,
+                color = colors.surface,
+            ),
+        )
+        Spacer(
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .width(width = 1.dp)
+                .height(height = 14.dp)
+                .background(color = colors.ink3),
+        )
+        BasicText(
+            text = readoutText.change,
+            style = type.caption.copy(color = colors.surface),
+        )
+    }
+}

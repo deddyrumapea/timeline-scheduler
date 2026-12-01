@@ -2,13 +2,13 @@ package com.deddyrumapea.scheduler.data
 
 import com.deddyrumapea.scheduler.domain.model.Task
 import com.deddyrumapea.scheduler.domain.model.TaskHue
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.atStartOfDayIn
+import kotlinx.datetime.toLocalDateTime
 
 internal object FirstLaunchSampleData {
 

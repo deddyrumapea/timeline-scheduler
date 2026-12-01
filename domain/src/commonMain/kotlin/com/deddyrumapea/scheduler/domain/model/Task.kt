@@ -15,7 +15,7 @@ data class Task(
     val duration: Duration get() = end - start
 }
 
-data class ScrollableTimeRange(
+data class TimeSpan(
     val start: Instant,
     val end: Instant,
 ) {
