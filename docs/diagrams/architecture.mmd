@@ -1,0 +1,49 @@
+flowchart LR
+  subgraph Roots["Composition roots"]
+    direction TB
+    MA["androidApp<br/>MainActivity"]
+    IOS["shared (iOS framework)<br/>MainViewController"]
+  end
+  subgraph Presentation[":presentation"]
+    direction TB
+    APP["App(repository)"]
+    subgraph Features["Feature packages: render state, forward events"]
+      direction TB
+      SCR["scheduler<br/>SchedulerScreen, AppBar"]
+      TL["timeline<br/>Timeline, TaskBar, NowPill"]
+      TS["tasksheet<br/>TaskSheet, TimeWheel, MonthCalendar"]
+      UN["undo<br/>UndoBar"]
+    end
+    subgraph VMBox["SchedulerViewModel: single owner of state"]
+      direction TB
+      UI["SchedulerUiState<br/>tasks, config, mode, undo, clock"]
+      RULES["Pure rules<br/>DragRules, TaskEditorRules,<br/>UndoRules, SelectionRules"]
+    end
+    APP --> SCR
+    SCR --> TL
+    SCR --> TS
+    SCR --> UN
+    Features -- "events" --> VMBox
+    VMBox -- "uiState" --> Features
+  end
+  subgraph Domain[":domain (pure Kotlin)"]
+    direction TB
+    REPO["ScheduleRepository<br/>loadOrSeed, save"]
+    MODEL["Task, TimeSpan,<br/>TimeScale, TimelineConfig"]
+    DR["TimeMath, SheetTimes,<br/>TimelineRange"]
+  end
+  subgraph Data[":data"]
+    direction TB
+    IMPL["RoomScheduleRepository<br/>FirstLaunchSampleData"]
+    DB[("Room + bundled SQLite<br/>tasks, settings")]
+    IMPL --> DB
+  end
+  MA --> APP
+  MA --> IMPL
+  IOS --> APP
+  IOS --> IMPL
+  VMBox --> REPO
+  RULES --> DR
+  IMPL -. implements .-> REPO
+  Presentation ==> Domain
+  Data ==> Domain

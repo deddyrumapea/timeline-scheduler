@@ -1,0 +1,12 @@
+flowchart TB
+  A["Android app<br/>MainActivity"]
+  I["iOS app<br/>MainViewController"]
+  P[":presentation<br/>Compose UI per feature, SchedulerViewModel,<br/>pure rules (drag, editor, undo, selection)"]
+  DA[":data<br/>RoomScheduleRepository, Room + bundled SQLite"]
+  DM[":domain (pure Kotlin)<br/>Task, TimelineConfig, TimeMath, SheetTimes,<br/>ScheduleRepository interface"]
+  A --> P
+  I --> P
+  A --> DA
+  I --> DA
+  P -- "depends on" --> DM
+  DA -- "implements" --> DM

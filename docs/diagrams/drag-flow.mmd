@@ -1,0 +1,20 @@
+sequenceDiagram
+  participant F as Finger on TaskBar
+  participant S as SchedulerScreen
+  participant V as SchedulerViewModel
+  participant R as DragRules
+  participant T as TimeMath (domain)
+  F->>S: long press (300 ms)
+  S->>V: startDrag(Move, task, x)
+  loop every pointer move / auto-scroll frame
+    F->>S: dx in pixels
+    S->>V: dragBy(dx, pxPerMs)
+    V->>R: withFingerDraggedBy
+    R->>T: move / resize (snap, minimum, range)
+    T-->>V: snapped preview
+    V-->>S: uiState (bar, pills, guides, readout)
+  end
+  F->>S: lift
+  S->>V: endDrag()
+  V->>R: withDragEnded: commit and end in one write
+  V-->>S: Committed: confirm haptic, save queued

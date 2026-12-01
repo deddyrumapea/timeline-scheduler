@@ -1,0 +1,15 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Idle
+  Idle --> Selected: tap bar
+  Selected --> Idle: tap grid / back
+  Idle --> Dragging: long press bar or grid
+  Selected --> Dragging: drag bar or grip
+  Dragging --> Selected: drop commits
+  Dragging --> Selected: back / Cancel
+  Dragging --> Editing: draw ends
+  Idle --> Editing: + button
+  Selected --> Editing: Edit
+  Editing --> Selected: Add / Save
+  Editing --> Idle: cancel new draft
+  Editing --> Selected: cancel edit

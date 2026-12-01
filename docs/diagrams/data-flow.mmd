@@ -1,0 +1,18 @@
+sequenceDiagram
+  participant P as Platform root
+  participant V as SchedulerViewModel
+  participant R as RoomScheduleRepository
+  participant D as Room DAO
+  P->>V: App(repository)
+  V->>R: loadOrSeed()
+  alt first launch
+    R->>R: seed sample tasks around now
+    R->>D: replaceEverything
+  else saved before
+    R->>D: settingsIfSavedBefore, tasksInRowOrder
+  end
+  R-->>V: Schedule(tasks, config)
+  loop each committed change
+    V->>R: save(latest), conflated
+    R->>D: one transaction
+  end

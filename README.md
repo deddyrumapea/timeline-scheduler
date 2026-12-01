@@ -50,29 +50,34 @@ Everything configurable lives in one immutable value, `TimelineConfig`:
 Three layer modules, with the dependency rule `data -> domain <- presentation`:
 
 ```
-domain/        Pure Kotlin. No Compose, no Room.
-  model/       Task, ScrollableTimeRange, TimeScale, TimelineConfig (sizes as plain dp numbers)
-  timeline/    TimeMath, SheetTimes, TimelineRange (rules, unit tested)
-  repository/  ScheduleRepository interface, Schedule
-data/          Implements the domain's repository. Depends on domain only.
-  db/          Room database, entities, DAO (schema in data/schemas)
-               RoomScheduleRepository, FirstLaunchSampleData
-presentation/  Compose UI and view model. Depends on domain only, never on data.
-  state/       SchedulerViewModel, ScreenMode, DragSession, TaskEditor (all screen state and its rules)
-  format/      TimeFormat (labels)
-  ui/          SchedulerScreen, TaskSheet, MonthCalendar, SettingsSheet, components, theme
-  ui/timeline  TimelineState (scroll and zoom), AxisMath, Timeline, TimeAxisHeader, TaskBar
+domain/            Pure Kotlin. No Compose, no Room.
+  model/           Task, TaskHue, TimeSpan, TimeScale, TimelineConfig (sizes as plain dp numbers)
+  rules/           TimeMath, SheetTimes, TimelineRange
+  repository/      ScheduleRepository, Schedule
+data/              Implements the domain's repository. Depends on domain only.
+  db/              SchedulerDatabase, ScheduleDao, TaskEntity, SettingsEntity (schema in data/schemas)
+                   RoomScheduleRepository, FirstLaunchSampleData
+presentation/      Compose UI and the view model. Depends on domain only, never on data.
+  scheduler/       SchedulerViewModel, SchedulerUiState, ScreenMode, SchedulerScreen and its parts
+  timeline/        Timeline, TimelineState, TaskBar, NowPill, TimeAxisHeader, DragSession, DragRules
+  tasksheet/       TaskSheet, TimeWheel, MonthCalendar, TaskEditor, TaskEditorRules, PickerRules
+  undo/            UndoBar, DeletedTask, UndoRules
+  settings/        SettingsSheet
+  designsystem/    theme, icons and shared components (SegmentedControl, ZoomPill, PrimaryButton, ...)
+  common/          TimeFormat, ConfigSizes, rememberUntilExitFinishes
 
-androidApp/    Composition root on Android: builds RoomScheduleRepository, calls App(repository)
-shared/        Composition root on iOS, and the "Shared" framework the Xcode project links
+androidApp/        Composition root on Android: builds RoomScheduleRepository, calls App(repository)
+shared/            Composition root on iOS, and the "Shared" framework the Xcode project links
 ```
+
+Code is grouped by feature, one main declaration per file, named after it. Diagrams are in `docs/diagrams`.
 
 The main choices, and why:
 
 - **The timeline owns its horizontal offset.** I did not use `horizontalScroll`. The content spans about four months (four weeks back to thirteen ahead, widened to cover any saved task), which is about 200,000 dp at the default hour zoom and 700,000 dp fully zoomed in. `TimelineState` holds one `scrollX`. The header Canvas, the grid and every bar read that single value, so they can't drift apart. It is only read inside layout and draw lambdas, so scrolling relayouts and redraws without recomposing. Owning the offset also keeps two features simple. Focal-point zoom keeps the time under your fingers in place by adjusting `scrollX` as the scale changes, and edge auto-scroll just calls `scrollByReturningConsumed`. Fling comes from `Modifier.scrollable` with a custom `ScrollableState`.
 - **Drawing and virtualization.** The axis and grid are drawn on Canvas, and only for the visible units. Bars are composed only when they fall within one viewport width of the screen. That window moves in viewport-sized chunks (`derivedStateOf`), so plain scrolling recomposes the bar list about once per screen width instead of every frame.
 - **Rules are pure.** Snapping (`round(raw / step) * step`, measured from a local Monday midnight so day and week steps line up with the calendar), and moving and resizing with a minimum length are functions in the domain's `TimeMath`, with unit tests. Tick density and visible units are pixel geometry, so they live in the presentation layer's `AxisMath`. The UI only converts pixels to durations.
-- **The view model owns the state; composables render it.** `SchedulerViewModel` holds everything that describes what the user is doing: the sealed `ScreenMode` (`Idle`, `Selected`, `Dragging`, `Editing`), the drag session with its snapped preview, the task sheet's open picker, calendar month and typing phase, the settings sheet, the undo offer and its timer, the clock, and requests to scroll a new row into view. Every rule that decides an outcome (snapping, minimum length, where a draft row goes, what a pick does) runs there or in the domain, and is unit tested. Composables keep only frame-level UI state: animations, scroll and zoom position (`TimelineState`, like a `LazyListState`), focus requesters, measured sizes, press highlights, and keeping the last value on screen while something animates out.
+- **The view model owns the state; composables render it.** `SchedulerViewModel` holds everything that describes what the user is doing: the sealed `ScreenMode` (`Idle`, `Selected`, `Dragging`, `Editing`), the drag session with its snapped preview, the task sheet's open picker, calendar month and typing phase, the settings sheet, the undo offer and its timer, the clock, and requests to scroll a new row into view. Every rule that decides an outcome (snapping, minimum length, where a draft row goes, what a pick does) is a pure function in its feature package (`DragRules`, `TaskEditorRules`, `UndoRules`, `SelectionRules`) or in the domain, and is unit tested. The view model only orchestrates: it calls a rule, stores the result, and runs saves, the undo timer and the clock. Composables keep only frame-level UI state: animations, scroll and zoom position (`TimelineState`, like a `LazyListState`), focus requesters, measured sizes, press highlights, and keeping the last value on screen while something animates out.
 - **One mode, not a pile of flags.** The app bar, the toolbar, the floating buttons, Cancel and system back all switch on `ScreenMode`. A drag can only start while browsing, so a drag and an open sheet can't overlap.
 - **The editor is a draft in the view model.** `TaskEditor` holds the draft, the original (null for a new task) and its row. `tasksWithLiveDraft` merges the draft into the list, so the timeline renders it like any other bar and the committed list only changes on Add or Save. Cancel is just dropping the editor.
 - **A drag previews; a drop commits.** The in-flight `DragSession` is an immutable value in the view model: the finger delta, the auto-scroll delta and the snapped preview. The UI sends pixel deltas with the current zoom, and the view model turns them into time. Header pills, guides, readout and toast all read the preview, and nothing is saved until the drop. Cancelling discards the session, and the bar springs back because its animation target is the stored task again.
