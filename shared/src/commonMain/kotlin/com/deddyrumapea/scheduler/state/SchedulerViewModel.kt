@@ -5,18 +5,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.deddyrumapea.scheduler.data.SampleData
+import com.deddyrumapea.scheduler.data.SchedulerStore
+import com.deddyrumapea.scheduler.data.StoredSchedule
 import com.deddyrumapea.scheduler.model.Task
 import com.deddyrumapea.scheduler.model.TaskHue
 import com.deddyrumapea.scheduler.model.TimeRange
 import com.deddyrumapea.scheduler.model.TimeScale
 import com.deddyrumapea.scheduler.model.TimelineConfig
 import com.deddyrumapea.scheduler.timeline.TimeMath
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /**
  * A task being created or edited in the sheet. The [draft] is shown live on the timeline.
@@ -37,6 +44,8 @@ data class SchedulerUiState(
     val range: TimeRange,
     val timeZone: TimeZone,
     val editor: TaskEditor? = null,
+    /** False until the saved schedule has been read. The screen shows nothing before that. */
+    val loaded: Boolean = true,
 ) {
     /** What the timeline shows: committed tasks with the editor's draft in its row. */
     val visibleTasks: List<Task>
@@ -55,26 +64,68 @@ data class SchedulerUiState(
  * shows its old position for a frame between the two (which would make the drop spring twitch).
  *
  * The in-flight drag itself never comes here: only the final value is committed.
+ *
+ * With a [store], the schedule loads from it at start and every committed change to the tasks or
+ * the settings is written back. Drafts in the sheet are not saved until Add or Save. The first
+ * launch seeds the sample data. Without a store (tests, previews) the sample data loads at once.
  */
 class SchedulerViewModel(
     clock: Clock = Clock.System,
     private val timeZone: TimeZone = TimeZone.currentSystemDefault(),
+    private val store: SchedulerStore? = null,
 ) : ViewModel() {
 
     private val startedAt: Instant = clock.now()
 
     var uiState by mutableStateOf(
-        SchedulerUiState(
-            tasks = SampleData.tasks(startedAt, timeZone),
+        if (store == null) sampleState()
+        else SchedulerUiState(
+            tasks = emptyList(),
             config = TimelineConfig(),
             selectedId = null,
             range = SampleData.timelineRange(startedAt, timeZone),
             timeZone = timeZone,
+            loaded = false,
         ),
     )
         private set
 
-    private var nextId = 1
+    /** Conflated: a burst of changes writes once, with the latest state. */
+    private val saves = Channel<Unit>(Channel.CONFLATED)
+
+    init {
+        if (store != null) {
+            viewModelScope.launch {
+                val stored = runCatching { store.load() }.getOrNull()
+                uiState = if (stored == null) {
+                    sampleState().also { saves.trySend(Unit) }
+                } else {
+                    SchedulerUiState(
+                        tasks = stored.tasks,
+                        config = stored.config,
+                        selectedId = null,
+                        range = SampleData.timelineRange(startedAt, timeZone, stored.tasks),
+                        timeZone = timeZone,
+                    )
+                }
+                for (ignored in saves) {
+                    val state = uiState
+                    runCatching { store.save(StoredSchedule(state.tasks, state.config)) }
+                }
+            }
+        }
+    }
+
+    private fun sampleState(): SchedulerUiState {
+        val tasks = SampleData.tasks(startedAt, timeZone)
+        return SchedulerUiState(
+            tasks = tasks,
+            config = TimelineConfig(),
+            selectedId = null,
+            range = SampleData.timelineRange(startedAt, timeZone, tasks),
+            timeZone = timeZone,
+        )
+    }
 
     fun select(id: String?) = update { copy(selectedId = id) }
 
@@ -186,14 +237,19 @@ class SchedulerViewModel(
         update { copy(editor = TaskEditor(draft, original = null, index = index), selectedId = draft.id) }
     }
 
-    private fun newId() = "task-${nextId++}"
+    @OptIn(ExperimentalUuidApi::class)
+    private fun newId() = Uuid.random().toString()
 
     private fun hueFor(n: Int): TaskHue = ColorHues[n % ColorHues.size]
 
     private fun nextHue(hue: TaskHue): TaskHue = TaskHue.entries[(hue.ordinal + 1) % TaskHue.entries.size]
 
     private inline fun update(block: SchedulerUiState.() -> SchedulerUiState) {
-        uiState = uiState.block()
+        val before = uiState
+        if (!before.loaded) return
+        val after = before.block()
+        uiState = after
+        if (store != null && (after.tasks != before.tasks || after.config != before.config)) saves.trySend(Unit)
     }
 
     private inline fun updateConfig(block: TimelineConfig.() -> TimelineConfig) = update { copy(config = config.block()) }

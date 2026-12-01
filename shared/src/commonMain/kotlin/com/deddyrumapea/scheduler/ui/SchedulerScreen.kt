@@ -56,6 +56,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.deddyrumapea.scheduler.model.TimeScale
 import com.deddyrumapea.scheduler.state.SchedulerViewModel
 import com.deddyrumapea.scheduler.timeline.TimeFormat
@@ -84,6 +87,12 @@ private const val ZoomStep = 1.25f
 @Composable
 fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewModel() }) {
     val ui = viewModel.uiState
+    // Reading the saved schedule takes a few milliseconds. Wait for it rather than laying out a
+    // timeline whose range and zoom would change under it a frame later.
+    if (!ui.loaded) {
+        Box(Modifier.fillMaxSize().background(SchedulerTheme.colors.bg))
+        return
+    }
     val config = ui.config
     val colors = SchedulerTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -159,10 +168,33 @@ fun SchedulerScreen(viewModel: SchedulerViewModel = viewModel { SchedulerViewMod
         )
     }
 
+    // System back steps out of one layer at a time: a drag in flight, then the task sheet (same as
+    // Cancel), then the selection. Only with nothing open does back leave the app. The keyboard and
+    // the settings sheet handle back themselves before this sees it.
+    NavigationBackHandler(
+        state = rememberNavigationEventState(NavigationEventInfo.None),
+        isBackEnabled = session != null || editor != null || ui.selectedId != null,
+        onBackCompleted = {
+            when {
+                drag.session != null -> drag.cancel()
+                viewModel.uiState.editor != null -> viewModel.cancelEditor()
+                else -> viewModel.select(null)
+            }
+        },
+    )
+
     // Keep the draft's row visible above the sheet (and the keyboard, which grows the sheet).
     LaunchedEffect(editor?.draft?.id, sheetHeight, config.rowHeight) {
         val e = viewModel.uiState.editor ?: return@LaunchedEffect
         revealRow(viewModel.uiState.visibleTasks.indexOfFirst { it.id == e.draft.id }, sheetHeight.toFloat())
+    }
+
+    // Follow the draft sideways when the sheet's pickers move it out of view, to another day say.
+    LaunchedEffect(editor?.draft?.start, editor?.draft?.end) {
+        val d = viewModel.uiState.editor?.draft ?: return@LaunchedEffect
+        val left = timeline.timeToX(d.start) - timeline.scrollX
+        val right = timeline.timeToX(d.end) - timeline.scrollX
+        if (right < 0f || left > timeline.viewportWidth) timeline.animateTo(d.start, anchor = 0.3f)
     }
 
     fun zoomTo(width: Dp) {

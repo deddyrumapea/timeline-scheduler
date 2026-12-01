@@ -18,15 +18,26 @@ import kotlin.time.Instant
 object SampleData {
 
     /**
-     * Five weeks starting on the Monday of last week, local midnight. Anchoring on a Monday makes
-     * day and week snapping line up with the calendar.
+     * About four months: from the Monday four weeks back to thirteen weeks ahead, local midnight,
+     * widened to whole weeks around any saved task outside that. Anchoring on a Monday makes day
+     * and week snapping line up with the calendar.
      */
-    fun timelineRange(now: Instant, zone: TimeZone): TimeRange {
-        val today = now.toLocalDateTime(zone).date
-        val monday: LocalDate = today.minus(today.dayOfWeek.isoDayNumber - 1 + 7, DateTimeUnit.DAY)
-        val start = monday.atStartOfDayIn(zone)
-        return TimeRange(start, start + 35.days)
+    fun timelineRange(now: Instant, zone: TimeZone, tasks: List<Task> = emptyList()): TimeRange {
+        val start = mondayOf(minOf(now - (WeeksBack * 7).days, tasks.minOfOrNull { it.start } ?: now), zone)
+        val lastEnd = maxOf(now + (WeeksAhead * 7).days, tasks.maxOfOrNull { it.end } ?: now)
+        var end = start + 7.days
+        while (end < lastEnd) end += 7.days
+        return TimeRange(start, end)
     }
+
+    private fun mondayOf(time: Instant, zone: TimeZone): Instant {
+        val date = time.toLocalDateTime(zone).date
+        val monday: LocalDate = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
+        return monday.atStartOfDayIn(zone)
+    }
+
+    private const val WeeksBack = 4
+    private const val WeeksAhead = 13
 
     /**
      * The design's sample day, shifted so it is always around "now": the block starts two hours

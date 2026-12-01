@@ -1,6 +1,19 @@
 package com.deddyrumapea.scheduler.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.key
+import androidx.compose.ui.draw.rotate
+import com.deddyrumapea.scheduler.timeline.SheetTimes
+import com.deddyrumapea.scheduler.ui.components.Icons
+import com.deddyrumapea.scheduler.ui.components.StrokeIcon
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
@@ -92,14 +105,12 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 private enum class Wheel { None, Start, End }
 
 private val SheetShape = RoundedCornerShape(topStart = Radius.Xl, topEnd = Radius.Xl)
 private val WheelRow = 44.dp
-private const val WheelSpan = 48
 
 /**
  * The one sheet for creating and editing a task. It has no scrim: the timeline above stays
@@ -216,8 +227,8 @@ fun TaskSheet(
             }
         }
 
-        val step = config.snap ?: 5.minutes
-        val min = TimeMath.minDuration(config.snap)
+        val withWheel = SheetTimes.hasTimeWheel(config.snap)
+        val today = remember { Clock.System.now() }.toLocalDateTime(zone).date
         // No exit animation: collapsing happens while the keyboard is rising, and a fading copy
         // of the full content would show below the compact sheet for a few frames.
         AnimatedVisibility(visible = !typing, enter = expandVertically() + fadeIn(), exit = ExitTransition.None) {
@@ -226,7 +237,10 @@ fun TaskSheet(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TimeChip(
                     label = "Starts",
-                    value = TimeFormat.clock(draft.start, editor.original?.start ?: draft.start, zone),
+                    time = draft.start,
+                    withTime = withWheel,
+                    today = today,
+                    zone = zone,
                     open = wheel == Wheel.Start,
                     onClick = {
                         focusManager.clearFocus()
@@ -237,7 +251,10 @@ fun TaskSheet(
                 BasicText(TimeFormat.duration(draft.duration), style = type.valueRegular.copy(color = colors.ink3, fontSize = 12.sp))
                 TimeChip(
                     label = "Ends",
-                    value = TimeFormat.clock(draft.end, draft.start, zone),
+                    time = draft.end,
+                    withTime = withWheel,
+                    today = today,
+                    zone = zone,
                     open = wheel == Wheel.End,
                     onClick = {
                         focusManager.clearFocus()
@@ -251,24 +268,19 @@ fun TaskSheet(
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
-                // Options are built once when the wheel opens, so they stay put while it scrolls.
-                val openWheel = remember(wheel) { wheel }
-                val options = remember(openWheel, draft.id) {
-                    when (openWheel) {
-                        Wheel.End -> (1..WheelSpan * 2).map { draft.start + min + step * (it - 1) }.filter { it <= range.end }
-                        else -> (-WheelSpan..WheelSpan).map { TimeMath.snap(draft.start, config.snap, range.start) + step * it }
-                            .filter { it >= range.start && it <= range.end - min }
-                    }
-                }
-                val reference = remember(openWheel, draft.id) { draft.start }
-                TimeWheel(
-                    options = options,
-                    selected = if (openWheel == Wheel.End) draft.end else draft.start,
-                    label = { TimeFormat.clock(it, reference, zone) },
-                    onSelect = { picked ->
-                        if (openWheel == Wheel.End) onTimes(draft.start, maxOf(picked, draft.start + min))
-                        else onTimes(picked, if (draft.end - picked < min) picked + min else draft.end)
-                    },
+                // Keep showing the last picker while the panel collapses.
+                var shown by remember { mutableStateOf(Wheel.Start) }
+                if (wheel != Wheel.None) shown = wheel
+                TimePicker(
+                    editingEnd = shown == Wheel.End,
+                    draftId = draft.id,
+                    start = draft.start,
+                    end = draft.end,
+                    config = config,
+                    range = range,
+                    today = today,
+                    zone = zone,
+                    onTimes = onTimes,
                 )
             }
         }
@@ -368,22 +380,129 @@ private fun TitleField(
 }
 
 @Composable
-private fun TimeChip(label: String, value: String, open: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun TimeChip(
+    label: String,
+    time: Instant,
+    withTime: Boolean,
+    today: LocalDate,
+    zone: TimeZone,
+    open: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = SchedulerTheme.colors
     val type = SchedulerTheme.type
     val shape = RoundedCornerShape(Radius.Md)
+    val local = time.toLocalDateTime(zone)
+    val date = TimeFormat.relativeDate(local.date, today)
+    // With a time wheel the chip leads with the time and names the day below it. On a day or
+    // week grid the date is the whole value.
+    val value = if (withTime) TimeFormat.hhmm(local) else date
     Column(
         modifier
-            .height(56.dp)
+            .height(if (withTime) 72.dp else 56.dp)
             .clip(shape)
             .border(if (open) 2.dp else 1.dp, if (open) colors.accent else colors.line, shape)
-            .clickable(role = Role.Button, onClickLabel = "Change ${label.lowercase()} time", onClick = onClick)
-            .semantics { contentDescription = "$label $value" }
+            .clickable(role = Role.Button, onClickLabel = "Change ${label.lowercase()}", onClick = onClick)
+            .semantics { contentDescription = if (withTime) "$label $date $value" else "$label $date" }
             .padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         BasicText(label.uppercase(), style = type.overline.copy(color = colors.ink3, fontSize = 11.sp))
-        BasicText(value, style = type.value.copy(color = colors.ink, fontSize = 16.sp))
+        BasicText(value, style = type.value.copy(color = colors.ink, fontSize = 16.sp), maxLines = 1)
+        if (withTime) BasicText(date, style = type.caption.copy(color = colors.ink2, fontSize = 12.sp), maxLines = 1)
+    }
+}
+
+/**
+ * The open Starts or Ends picker: a date row that flips to a month calendar, and a wheel with
+ * every time of that day. On a day or week grid there is no wheel, so the calendar shows alone.
+ * Moving the start moves the task, its length kept. Moving the end resizes it.
+ */
+@Composable
+private fun TimePicker(
+    editingEnd: Boolean,
+    draftId: String,
+    start: Instant,
+    end: Instant,
+    config: TimelineConfig,
+    range: TimeRange,
+    today: LocalDate,
+    zone: TimeZone,
+    onTimes: (start: Instant, end: Instant) -> Unit,
+) {
+    val withWheel = SheetTimes.hasTimeWheel(config.snap)
+    val value = if (editingEnd) end else start
+    val date = value.toLocalDateTime(zone).date
+    val allDates = remember(range, zone) { SheetTimes.dates(range, zone) }
+    val allowed = if (editingEnd) maxOf(allDates.start, start.toLocalDateTime(zone).date)..allDates.endInclusive else allDates
+    var calendarOpen by remember(editingEnd, draftId) { mutableStateOf(!withWheel) }
+
+    fun pick(time: Instant) {
+        if (editingEnd) onTimes(start, SheetTimes.withEnd(start, time, config.snap, range))
+        else SheetTimes.withStart(start, end, time, config.snap, range).let { (s, e) -> onTimes(s, e) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (withWheel) {
+            DateToggle(TimeFormat.relativeDate(date, today), open = calendarOpen) { calendarOpen = !calendarOpen }
+        }
+        AnimatedContent(
+            targetState = calendarOpen,
+            transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = true) },
+        ) { calendar ->
+            if (calendar) {
+                MonthCalendar(
+                    selected = date,
+                    today = today,
+                    allowed = allowed,
+                    onPick = { picked ->
+                        pick(SheetTimes.onDate(value, picked, zone))
+                        if (withWheel) calendarOpen = false
+                    },
+                )
+            } else {
+                val length = end - start
+                val min = TimeMath.minDuration(config.snap)
+                // Built per day and kept while the wheel scrolls, so the list does not shift under it.
+                val options = remember(editingEnd, draftId, date, config.snap) {
+                    SheetTimes.dayOptions(date, SheetTimes.wheelStep(config.snap), zone).filter {
+                        if (editingEnd) it >= start + min && it <= range.end
+                        else it >= range.start && it + length <= range.end
+                    }
+                }
+                key(editingEnd, date) {
+                    TimeWheel(
+                        options = options,
+                        selected = value,
+                        label = { TimeFormat.hhmm(it.toLocalDateTime(zone)) },
+                        onSelect = ::pick,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The picker's date, as a row that opens and closes the calendar. */
+@Composable
+private fun DateToggle(text: String, open: Boolean, onClick: () -> Unit) {
+    val colors = SchedulerTheme.colors
+    val type = SchedulerTheme.type
+    val turn by animateFloatAsState(if (open) 180f else 0f, tween(200))
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(Radius.Md))
+            .background(colors.sunken, RoundedCornerShape(Radius.Md))
+            .clickable(role = Role.Button, onClickLabel = if (open) "Close calendar" else "Choose a day", onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BasicText(text, style = type.labelStrong.copy(color = colors.ink), modifier = Modifier.weight(1f))
+        BasicText(if (open) "Done" else "Change day", style = type.section.copy(color = colors.accentInk))
+        StrokeIcon(Icons.ChevronDown, colors.accentInk, size = 18.dp, modifier = Modifier.padding(start = 4.dp).rotate(turn))
     }
 }
 

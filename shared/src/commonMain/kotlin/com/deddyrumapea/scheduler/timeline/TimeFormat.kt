@@ -56,6 +56,18 @@ object TimeFormat {
         return if (t.date == reference.toLocalDateTime(zone).date) hhmm(t) else "${dayShort(t.dayOfWeek)} ${hhmm(t)}"
     }
 
+    /** `Today`, `Tomorrow`, `Yesterday`, or `Fri 27 Nov` (with the year when it is not this year). */
+    fun relativeDate(date: LocalDate, today: LocalDate): String = when (date.toEpochDays() - today.toEpochDays()) {
+        0L -> "Today"
+        1L -> "Tomorrow"
+        -1L -> "Yesterday"
+        else -> overline(date) + if (date.year != today.year) " ${date.year}" else ""
+    }
+
+    /** `December 2026`, the calendar's header. */
+    fun monthYear(date: LocalDate): String =
+        date.month.name.lowercase().replaceFirstChar { it.uppercase() } + " ${date.year}"
+
     /** `Fri 27 Nov`, the app bar overline. */
     fun overline(date: LocalDate): String = "${dayShort(date.dayOfWeek)} ${date.day} ${monthShort(date.month)}"
 

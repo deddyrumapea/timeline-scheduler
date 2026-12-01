@@ -27,7 +27,7 @@ The toolbar switches the time scale (Hour, Day, Week). The snap chip cycles thro
 
 ## Creating, editing and deleting tasks
 
-- **One sheet for create and edit.** Title, start and end (snapping wheels that step by the snap interval, with the length between them), color, and Add or Save. Every change previews live on the bar, the app bar and the axis. The sheet has no scrim, rides above the keyboard, and shrinks to the title and a one-line time summary while you type, so the draft stays visible. Return adds. Add is disabled until there is a title. Cancel, or swiping the sheet down, leaves nothing behind (a new draft disappears, an edit is restored).
+- **One sheet for create and edit.** Title, start and end (each opens a day row with a month calendar and a wheel of that day's times at the snap interval; on a day or week grid the calendar alone. Moving the start keeps the length, moving the end resizes, and the timeline follows the draft to another day), color, and Add or Save. Every change previews live on the bar, the app bar and the axis. The sheet has no scrim, rides above the keyboard, and shrinks to the title and a one-line time summary while you type, so the draft stays visible. Return adds. Add is disabled until there is a title. Cancel, system back, or swiping the sheet down leaves nothing behind (a new draft disappears, an edit is restored).
 - **Toolbar on the selected bar.** Same ink surface as the drag readout, 16 dp above the bar (below it in the first row), clamped to the screen. Duplicate puts a copy in the row below; the color dot cycles hues in place.
 - **Delete with undo, no confirm dialog.** The bar shrinks to its center and fades while the rows below spring up. An undo bar shows for 5 seconds with a countdown line; Undo puts the task back in its row.
 - **Accessibility.** Bars expose Edit, Duplicate and Delete as custom actions next to the move and resize ones. The undo bar is a polite live region.
@@ -49,20 +49,23 @@ Everything configurable lives in one immutable value, `TimelineConfig`:
 
 ```
 model/      Task, TimeRange, TimeScale, TimelineConfig (plain data)
-timeline/   TimeMath, TimeFormat (pure functions, unit tested)
+timeline/   TimeMath, SheetTimes, TimeFormat (pure functions, unit tested)
+data/       SampleData, SchedulerStore; data/db: Room database, DAO, RoomSchedulerStore
 state/      SchedulerViewModel (committed tasks, config, selection)
 ui/timeline TimelineState (viewport), DragController, Timeline, TimeAxisHeader, TaskBar
-ui/         SchedulerScreen, SettingsSheet, components, theme
+ui/         SchedulerScreen, TaskSheet, MonthCalendar, SettingsSheet, components, theme
 ```
 
 The main choices, and why:
 
-- **The timeline owns its horizontal offset.** I did not use `horizontalScroll`. The content spans five weeks, which is about 60,000 dp at the default hour zoom and 200,000 dp fully zoomed in. `TimelineState` holds one `scrollX`. The header Canvas, the grid and every bar read that single value, so they can't drift apart. It is only read inside layout and draw lambdas, so scrolling relayouts and redraws without recomposing. Owning the offset also keeps two features simple. Focal-point zoom keeps the time under your fingers in place by adjusting `scrollX` as the scale changes, and edge auto-scroll just calls `scrollBy`. Fling comes from `Modifier.scrollable` with a custom `ScrollableState`.
+- **The timeline owns its horizontal offset.** I did not use `horizontalScroll`. The content spans about four months (four weeks back to thirteen ahead, widened to cover any saved task), which is about 200,000 dp at the default hour zoom and 700,000 dp fully zoomed in. `TimelineState` holds one `scrollX`. The header Canvas, the grid and every bar read that single value, so they can't drift apart. It is only read inside layout and draw lambdas, so scrolling relayouts and redraws without recomposing. Owning the offset also keeps two features simple. Focal-point zoom keeps the time under your fingers in place by adjusting `scrollX` as the scale changes, and edge auto-scroll just calls `scrollBy`. Fling comes from `Modifier.scrollable` with a custom `ScrollableState`.
 - **Drawing and virtualization.** The axis and grid are drawn on Canvas, and only for the visible units. Bars are composed only when they fall within one viewport width of the screen. That window moves in viewport-sized chunks (`derivedStateOf`), so plain scrolling recomposes the bar list about once per screen width instead of every frame.
 - **Rules are pure.** Snapping (`round(raw / step) * step`, measured from a local Monday midnight so day and week steps line up with the calendar), moving, resizing with a minimum length, and tick density are all functions in `TimeMath` with unit tests. The UI only converts pixels to durations.
 - **The editor is a draft in the view model.** `TaskEditor` holds the draft, the original (null for a new task) and its row. `visibleTasks` merges the draft into the list, so the timeline renders it like any other bar and the committed list only changes on Add or Save. Cancel is just dropping the editor.
 - **A drag is local; a drop is committed.** `DragController` holds the in-flight `DragSession`: the finger delta, the auto-scroll delta and the snapped preview. Header pills, guides, readout and toast all read that preview. Only the final task reaches the view model. Cancelling just discards the session, and the bar springs back because its animation target is the stored task again.
 - **View model state is snapshot state, not a StateFlow.** On drop, the new task is written and the session is cleared in the same frame. With a `StateFlow` collected by `collectAsState`, the bar could show its old position for one frame between those two writes, and the drop spring would twitch.
+- **Saved with Room.** `SchedulerDatabase` (Room KMP with the bundled SQLite driver, on Android and iOS) holds a `tasks` table, with a `position` column for row order, and a one-row `settings` table for scale, zoom, snap and row height. The view model reads it before the screen shows anything and writes the whole schedule back after each committed change, conflated so a burst of changes writes once. Drafts are not saved until Add or Save. The first launch, the one with no settings row, seeds the sample data.
+- **System back steps out one layer at a time.** A drag in flight, then the task sheet (like Cancel), then the selection. Only with nothing open does back leave the app. This uses the multiplatform `NavigationBackHandler`.
 - **Bars animate in minutes, not pixels.** Each edge animates as minutes from the range start, with the design's snap spring (damping 0.8, stiffness 600). Zoom changes therefore never animate, and floats stay precise.
 
 ## Beyond the brief
@@ -83,8 +86,7 @@ The main choices, and why:
 ## Known limits
 
 - One task per row. Rows are not reordered by dragging vertically.
-- The time wheels cover about 48 snap steps either side of the current value; reopen a wheel to go further, or drag the bar.
-- Edits live in memory only. There is no persistence.
+- The pickers stay inside the timeline's range (about four months around today).
+- There are no database migrations yet; the schema is version 1 and exported to `shared/schemas`.
 - The grid assumes fixed-length hours and days. Across a DST change, labels show the real local time, but the grid does not stretch or shrink.
-- System back doesn't cancel a drag yet. The Cancel button in the app bar does.
 - Motion does not yet respect the system "remove animations" setting.
