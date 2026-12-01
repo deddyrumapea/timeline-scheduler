@@ -269,6 +269,7 @@ fun TaskSheet(
                 Box(modifier = Modifier.alpha(alpha = if (editor.canSubmit) 1f else 0.4f)) {
                     PrimaryButton(
                         text = if (editor.isNew) "Add task" else "Save",
+                        enabled = editor.canSubmit,
                         onClick = actions.onSubmit,
                         modifier = Modifier,
                     )

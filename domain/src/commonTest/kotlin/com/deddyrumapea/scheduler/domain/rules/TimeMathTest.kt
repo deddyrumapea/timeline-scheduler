@@ -265,5 +265,9 @@ class TimeMathTest {
             expected = 200,
             actual = config.withUnitWidth(widthDp = 144f).zoomPercent,
         )
+        assertEquals(
+            expected = 80,
+            actual = config.withUnitWidth(widthDp = 72f / 1.25f).zoomPercent,
+        )
     }
 }

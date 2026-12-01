@@ -1,4 +1,7 @@
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinSourceSetTree
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 
 // Compose UI and view model. Depends on domain only, never on data.
 plugins {
@@ -9,6 +12,16 @@ plugins {
 }
 
 kotlin {
+    @OptIn(ExperimentalKotlinGradlePluginApi::class)
+    applyDefaultHierarchyTemplate {
+        withSourceSetTree(KotlinSourceSetTree.test)
+        common {
+            group("ui") {
+                withCompilations { it.name == "deviceTest" }
+                group("ios")
+            }
+        }
+    }
     iosArm64()
     iosSimulatorArm64()
     android {
@@ -23,6 +36,11 @@ kotlin {
        }
        withHostTest {
            isIncludeAndroidResources = true
+       }
+       withDeviceTestBuilder {
+           sourceSetTreeName = "test"
+       }.configure {
+           instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
        }
     }
     sourceSets {
@@ -49,9 +67,24 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
+        getByName("uiTest").dependencies {
+            implementation(libs.compose.uiTest)
+        }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.testRunner)
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.compose.uiTestManifest)
+        }
     }
 }
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+}
+
+tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+    environment(
+        "SIMCTL_CHILD_UI_TEST_EVIDENCE_DIR",
+        layout.buildDirectory.dir("test-evidence/ios").get().asFile.absolutePath,
+    )
 }
