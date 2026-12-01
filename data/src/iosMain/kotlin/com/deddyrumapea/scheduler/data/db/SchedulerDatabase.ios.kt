@@ -16,5 +16,5 @@ fun schedulerDatabase(): SchedulerDatabase {
         error = null,
     )
     val path = requireNotNull(documents?.path) { "No documents directory" } + "/" + SchedulerDatabase.FILE_NAME
-    return Room.databaseBuilder<SchedulerDatabase>(name = path).build()
+    return Room.databaseBuilder<SchedulerDatabase>(name = path).buildWithBundledDriver()
 }

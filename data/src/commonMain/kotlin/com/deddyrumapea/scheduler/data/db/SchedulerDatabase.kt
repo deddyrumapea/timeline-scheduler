@@ -24,8 +24,13 @@ expect object SchedulerDatabaseConstructor : RoomDatabaseConstructor<SchedulerDa
     override fun initialize(): SchedulerDatabase
 }
 
-/** Shared builder setup. The platforms only supply where the file lives. */
-fun RoomDatabase.Builder<SchedulerDatabase>.build(): SchedulerDatabase =
+/**
+ * Shared builder setup. The platforms only supply where the file lives.
+ *
+ * Not named `build()`: Room's own member `build()` would win over an extension of that name, and
+ * the driver and dispatcher here would silently never be set.
+ */
+fun RoomDatabase.Builder<SchedulerDatabase>.buildWithBundledDriver(): SchedulerDatabase =
     setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
         .build()
